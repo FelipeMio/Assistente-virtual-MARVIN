@@ -80,6 +80,20 @@ class SettingsWindow:
         self._drag_x = 0
         self._drag_y = 0
 
+        # Tamanho e opacidade so valem depois de "Salvar".
+        # Se a janela fechar sem salvar, a opacidade
+        # testada ao vivo volta ao valor anterior.
+        self._salvo = False
+        self._opacidade_original = float(
+            self.cfg.get("opacidade", 1.0)
+        )
+
+        self.win.bind(
+            "<Destroy>",
+            self._ao_fechar_sem_salvar,
+            add="+",
+        )
+
         self._build()
 
         self.win.update_idletasks()
@@ -723,11 +737,6 @@ class SettingsWindow:
             text=str(value)
         )
 
-        self._preview_size(
-            "tamanho_normal",
-            value
-        )
-
         self._update_size_preview(
             "normal",
             value
@@ -762,11 +771,6 @@ class SettingsWindow:
 
         badge.configure(
             text=str(value)
-        )
-
-        self._preview_size(
-            "tamanho_compacto",
-            value
         )
 
         self._update_size_preview(
@@ -1639,22 +1643,6 @@ class SettingsWindow:
     # PREVIEWS
     # ==========================================================
 
-    def _preview_size(self, chave, valor):
-        try:
-            valor = int(float(valor))
-        except (TypeError, ValueError):
-            return
-
-        self.cfg[chave] = valor
-        save_cfg(self.cfg)
-
-        try:
-            self.comp._reload_sprites()
-        except Exception as exc:
-            print(
-                f"[MARVIN] Erro ao atualizar tamanho: {exc}"
-            )
-
     def _preview_opacity(self, valor):
         try:
             valor = float(valor)
@@ -1666,13 +1654,8 @@ class SettingsWindow:
             min(1.0, valor)
         )
 
-        self.cfg["opacidade"] = round(
-            valor,
-            2
-        )
-
-        save_cfg(self.cfg)
-
+        # Mostra o efeito no MARVIN enquanto o controle
+        # se move, mas so grava ao clicar em "Salvar".
         try:
             self.comp.root.attributes(
                 "-alpha",
@@ -1892,7 +1875,21 @@ class SettingsWindow:
         if hk is not None and not hk.registrado:
             hk.start()
 
+    def _ao_fechar_sem_salvar(self, event):
+        if event.widget is not self.win or self._salvo:
+            return
+
+        try:
+            self.comp.root.attributes(
+                "-alpha",
+                self._opacidade_original,
+            )
+        except Exception:
+            pass
+
     def _salvar(self):
+        self._salvo = True
+
         tema_anterior = self.cfg.get(
             "tema",
             "escuro"

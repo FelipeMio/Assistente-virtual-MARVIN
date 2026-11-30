@@ -75,6 +75,8 @@ from marvin.database import (
     db_reset_lembrado,
     db_reset_lembrado_recorrentes,
     db_obter_linha,
+    db_listar_lembretes,
+    db_normalizar_recorrentes,
     db_adiar,
     db_streak_hoje,
     db_limpar_antigas,
@@ -915,7 +917,7 @@ class MarvinCompanion:
         # Monitoramento de lembretes.
         self._reminders = ReminderService(
             self.root,
-            list_tasks=db_listar,
+            list_tasks=db_listar_lembretes,
             on_due=self._enqueue,
             poll_seconds=(
                 self.REMINDER_POLL_SECONDS
@@ -1170,6 +1172,23 @@ class MarvinCompanion:
         except Exception:
             logger.exception(
                 "Erro ao liberar lembretes recorrentes."
+            )
+
+        # Recorrentes adiadas num dia anterior e nao
+        # concluidas voltam ao horario original.
+        try:
+            ajustadas = db_normalizar_recorrentes()
+
+            if ajustadas:
+                logger.info(
+                    "%s tarefa(s) recorrente(s) voltaram "
+                    "ao horario original.",
+                    ajustadas,
+                )
+
+        except Exception:
+            logger.exception(
+                "Erro ao normalizar tarefas recorrentes."
             )
 
         self._lifecycle.start()
@@ -1925,6 +1944,14 @@ class MarvinCompanion:
         tid = row[0]
         rep = row[5]
 
+        # Qual ocorrencia esta sendo lembrada
+        # (ex.: "2026-11-30 10:00"). Gravada no banco
+        # para a mesma ocorrencia nao aparecer de novo.
+        ocorrencia = ReminderService.occurrence_key(
+            row,
+            datetime.datetime.now(),
+        )
+
         # Evita colocar a mesma tarefa duas vezes na fila.
         if (
             self._reminders.queue
@@ -1957,7 +1984,7 @@ class MarvinCompanion:
             rep,
         )
 
-        db_marcar_lembrado(tid)
+        db_marcar_lembrado(tid, ocorrencia)
 
         # Tarefas recorrentes podem ser lembradas novamente
         if rep != "Nunca":

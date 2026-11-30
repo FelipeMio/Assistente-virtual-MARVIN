@@ -280,3 +280,60 @@ def test_obter_linha_mesmo_formato_de_listar(database):
     db.db_excluir(tid)
 
     assert db.db_obter_linha(tid) is None
+
+
+def _id_por_texto(database, texto):
+    return database.cursor.execute(
+        "SELECT id FROM tarefas WHERE texto=?",
+        (texto,),
+    ).fetchone()[0]
+
+
+def test_lembrete_registra_a_ocorrencia(database):
+    database.db_criar("Lanche", "", "2026-11-13", "10:00", "Todo dia")
+    tid = _id_por_texto(database, "Lanche")
+
+    database.db_marcar_lembrado(tid, "2026-11-13 10:00")
+
+    row = [r for r in database.db_listar_lembretes() if r[0] == tid][0]
+
+    assert len(row) == 10
+    assert row[7] == 1
+    assert row[8] == "2026-11-13 10:00"
+    assert row[9] == "10:00"
+
+
+def test_recorrente_adiada_volta_ao_horario_original(database):
+    database.db_criar("Lanche", "", "2026-11-13", "10:00", "Todo dia")
+    tid = _id_por_texto(database, "Lanche")
+
+    database.db_adiar(tid, "2026-11-13", "10:15")
+
+    # No mesmo dia o adiamento continua valendo.
+    assert database.db_normalizar_recorrentes(datetime.date(2026, 11, 13)) == 0
+
+    # No dia seguinte volta para 10:00.
+    assert database.db_normalizar_recorrentes(datetime.date(2026, 11, 14)) == 1
+    assert database.db_obter_linha(tid)[4] == "10:00"
+
+
+def test_comum_adiada_nao_e_normalizada(database):
+    database.db_criar("Boleto", "", "2026-11-13", "10:00", "Nunca")
+    tid = _id_por_texto(database, "Boleto")
+
+    database.db_adiar(tid, "2026-11-13", "10:15")
+
+    assert database.db_normalizar_recorrentes(datetime.date(2026, 11, 14)) == 0
+    assert database.db_obter_linha(tid)[4] == "10:15"
+
+
+def test_edicao_aceita_campos_de_lembrete(database):
+    database.db_criar("Lanche", "", "2026-11-13", "10:00", "Todo dia")
+    tid = _id_por_texto(database, "Lanche")
+
+    database.db_alterar(tid, "lembrado", 0)
+    database.db_alterar(tid, "ultimo_lembrete", "2026-11-13 10:00")
+
+    with pytest.raises(ValueError):
+        database.db_alterar(tid, "id", 99)
+

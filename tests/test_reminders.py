@@ -64,8 +64,13 @@ class TestRecorrente:
     def test_todo_dia_lembra_na_janela_de_90_segundos(self):
         assert due(tarefa(SEX, rep="Todo dia"), em(SEX, 10, 0, 30))
 
-    def test_todo_dia_nao_lembra_depois_da_janela(self):
-        assert not due(tarefa(SEX, rep="Todo dia"), em(SEX, 10, 2))
+    def test_todo_dia_lembra_se_o_pc_estava_dormindo(self):
+        # Antes a janela era de 90 s: com o PC suspenso
+        # as 10:00 o lembrete do dia se perdia.
+        assert due(tarefa(SEX, rep="Todo dia"), em(SEX, 11, 30))
+
+    def test_todo_dia_nao_lembra_horas_depois(self):
+        assert not due(tarefa(SEX, rep="Todo dia"), em(SEX, 12, 1))
 
     def test_flag_lembrado_evita_repetir_a_mesma_ocorrencia(self):
         assert not due(
@@ -96,6 +101,49 @@ class TestRecorrente:
 
     def test_recorrencia_desconhecida_nao_lembra(self):
         assert not due(tarefa(SEX, rep="A cada lua cheia"), em(SEX, 10, 0))
+
+
+# ============================================================
+# RECORRENTES COM ultimo_lembrete (formato do servico)
+# ============================================================
+
+def lembrete(data, hora="10:00", rep="Todo dia", ultimo=None, hora_base="10:00"):
+    # Formato de db_listar_lembretes(): + ultimo_lembrete, hora_base
+    return tarefa(data, hora, rep) + (ultimo, hora_base)
+
+
+class TestOcorrencia:
+
+    def test_lembra_ocorrencia_ainda_nao_exibida(self):
+        assert due(lembrete(SEX), em(SEX, 10, 30))
+
+    def test_nao_repete_ocorrencia_ja_exibida(self):
+        row = lembrete(SEX, ultimo="2026-11-13 10:00")
+        assert not due(row, em(SEX, 10, 30))
+
+    def test_lembra_no_dia_seguinte_mesmo_sem_concluir(self):
+        # Ignorou ontem: a data gravada ficou para tras.
+        row = lembrete(SEX, ultimo="2026-11-13 10:00")
+        assert due(row, em(SAB, 10, 0))
+
+    def test_adiada_hoje_lembra_no_novo_horario(self):
+        row = lembrete(SEX, hora="10:15", ultimo="2026-11-13 10:00")
+        assert not due(row, em(SEX, 10, 10))
+        assert due(row, em(SEX, 10, 15))
+
+    def test_adiada_ontem_volta_ao_horario_original(self):
+        # Adiou para 10:15 na sexta e nao concluiu.
+        row = lembrete(SEX, hora="10:15", ultimo="2026-11-13 10:15")
+        assert due(row, em(SAB, 10, 0))
+        assert ReminderService.occurrence_key(row, em(SAB, 10, 0)) == "2026-11-14 10:00"
+
+    def test_chave_da_ocorrencia(self):
+        assert ReminderService.occurrence_key(lembrete(SEX), em(SEX, 10, 0)) == "2026-11-13 10:00"
+        assert ReminderService.occurrence_key(tarefa(SEX), em(SAB, 9, 0)) == "2026-11-13 10:00"
+
+    def test_comum_ignora_ultimo_lembrete(self):
+        row = tarefa(SEX) + ("2026-11-13 10:00", "10:00")
+        assert due(row, em(SEX, 15, 0))
 
 
 # ============================================================

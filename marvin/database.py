@@ -33,7 +33,8 @@ def _migrate():
             concluido_em TEXT    DEFAULT NULL,
             prioridade   TEXT    DEFAULT 'Normal',
             data_base    TEXT    DEFAULT NULL,
-            hora_base    TEXT    DEFAULT NULL
+            hora_base    TEXT    DEFAULT NULL,
+            ultimo_lembrete TEXT DEFAULT NULL
         )
     """)
 
@@ -62,6 +63,15 @@ def _migrate():
         cursor.execute(
             "ALTER TABLE tarefas "
             "ADD COLUMN hora_base TEXT DEFAULT NULL"
+        )
+
+    # Ocorrencia ja lembrada ("AAAA-MM-DD HH:MM").
+    # Evita repetir o mesmo lembrete recorrente sem
+    # depender de um timer em memoria.
+    if "ultimo_lembrete" not in cols:
+        cursor.execute(
+            "ALTER TABLE tarefas "
+            "ADD COLUMN ultimo_lembrete TEXT DEFAULT NULL"
         )
 
     # Historico permanente de conclusoes.
@@ -487,6 +497,7 @@ def db_alterar(tid, campo, valor):
         "recorrencia",
         "prioridade",
         "lembrado",
+        "ultimo_lembrete",
     }
 
     if campo not in campos_validos:
@@ -520,12 +531,27 @@ def db_alterar(tid, campo, valor):
         con.commit()
 
 
-def db_marcar_lembrado(tid):
+def db_marcar_lembrado(tid, ocorrencia=None):
+    """
+    Marca a tarefa como lembrada.
+
+    `ocorrencia` ("AAAA-MM-DD HH:MM") registra qual
+    ocorrencia foi exibida, para nao repeti-la.
+    """
     with _db_lock:
-        cursor.execute(
-            "UPDATE tarefas SET lembrado=1 WHERE id=?",
-            (tid,),
-        )
+        if ocorrencia is None:
+            cursor.execute(
+                "UPDATE tarefas SET lembrado=1 WHERE id=?",
+                (tid,),
+            )
+
+        else:
+            cursor.execute(
+                "UPDATE tarefas "
+                "SET lembrado=1, ultimo_lembrete=? "
+                "WHERE id=?",
+                (ocorrencia, tid),
+            )
 
         con.commit()
 
@@ -558,6 +584,57 @@ def db_reset_lembrado_recorrentes():
             "AND concluida=0 "
             "AND lembrado=1 "
             "AND recorrencia<>'Nunca'"
+        )
+
+        con.commit()
+
+        return cursor.rowcount
+
+
+def db_listar_lembretes(apenas_pendentes=True):
+    """
+    Tarefas para o servico de lembretes.
+
+    Mesmo formato de db_listar() mais dois campos no fim:
+    (..., concluida, lembrado, ultimo_lembrete, hora_base)
+    """
+    with _db_lock:
+        q = (
+            "SELECT id,texto,descricao,data,hora,recorrencia,"
+            "concluida,lembrado,ultimo_lembrete,hora_base "
+            "FROM tarefas WHERE ativo=1"
+        )
+
+        if apenas_pendentes:
+            q += " AND concluida=0"
+
+        cursor.execute(q)
+
+        return cursor.fetchall()
+
+
+def db_normalizar_recorrentes(hoje=None):
+    """
+    Devolve ao horario original as recorrentes que foram
+    adiadas em um dia anterior e nao foram concluidas.
+
+    Sem isso, adiar o "Lanche 10:00" para 10:15 e nao
+    concluir deixava a lista mostrando 10:15 nos dias
+    seguintes. Retorna quantas tarefas foram ajustadas.
+    """
+    hoje = (hoje or datetime.date.today()).isoformat()
+
+    with _db_lock:
+        cursor.execute(
+            "UPDATE tarefas SET hora=hora_base "
+            "WHERE ativo=1 "
+            "AND concluida=0 "
+            "AND recorrencia<>'Nunca' "
+            "AND hora_base IS NOT NULL "
+            "AND hora_base<>'' "
+            "AND hora<>hora_base "
+            "AND data<?",
+            (hoje,),
         )
 
         con.commit()

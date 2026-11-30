@@ -214,6 +214,138 @@ class ReminderService:
                         return
 
 
+    # Quanto tempo depois do horario uma ocorrencia
+    # recorrente ainda e lembrada. Cobre o PC suspenso,
+    # bloqueado ou o MARVIN fechado na hora exata.
+    RECURRENT_GRACE_SECONDS = 2 * 60 * 60
+
+
+    @staticmethod
+    def _campos(row):
+        """
+        Separa a linha da tarefa.
+
+        Aceita o formato de db_listar() (8 campos) ou o de
+        db_listar_lembretes() (10 campos, com
+        ultimo_lembrete e hora_base no fim).
+        """
+        (
+            tid,
+            texto,
+            desc,
+            data,
+            hora,
+            rep,
+            conc,
+            lemb,
+        ) = row[:8]
+
+        extra = len(row) >= 10
+
+        ultimo = row[8] if extra else None
+        hora_base = row[9] if extra else None
+
+        return (
+            data,
+            hora,
+            rep,
+            lemb,
+            extra,
+            ultimo,
+            hora_base,
+        )
+
+
+    @classmethod
+    def occurrence(
+        cls,
+        row,
+        now,
+    ):
+        """
+        Data e hora da ocorrencia que vale para `now`,
+        ou None se a tarefa nao tem ocorrencia hoje.
+
+        - Tarefa comum: a data/hora gravadas.
+        - Recorrente: hoje, no horario gravado se a
+          ocorrencia de hoje foi adiada; senao no
+          horario original (hora_base).
+        """
+        try:
+            (
+                data,
+                hora,
+                rep,
+                _lemb,
+                _extra,
+                _ultimo,
+                hora_base,
+            ) = cls._campos(row)
+
+            data_original = datetime.date.fromisoformat(data)
+
+        except (TypeError, ValueError, IndexError):
+            return None
+
+        hoje_data = now.date()
+
+        if hoje_data < data_original:
+            return None
+
+        if rep == "Nunca":
+            data_lembrete = data_original
+            hora_s = hora
+
+        else:
+            if not cls.should_remind(
+                rep,
+                data,
+                now,
+                now.strftime("%Y-%m-%d"),
+            ):
+                return None
+
+            data_lembrete = hoje_data
+
+            # Adiada num dia anterior e nao concluida:
+            # volta ao horario original.
+            if data_original < hoje_data and hora_base:
+                hora_s = hora_base
+
+            else:
+                hora_s = hora
+
+        try:
+            hora_obj = (
+                datetime.datetime
+                .strptime(str(hora_s)[:5], "%H:%M")
+                .time()
+            )
+
+        except (TypeError, ValueError):
+            return None
+
+        return datetime.datetime.combine(
+            data_lembrete,
+            hora_obj,
+        )
+
+
+    @classmethod
+    def occurrence_key(
+        cls,
+        row,
+        now,
+    ):
+        """Chave "AAAA-MM-DD HH:MM" da ocorrencia atual."""
+        dt = cls.occurrence(row, now)
+
+        if dt is None:
+            return None
+
+        return dt.strftime("%Y-%m-%d %H:%M")
+
+
     @classmethod
     def is_due(
         cls,
@@ -227,64 +359,22 @@ class ReminderService:
         """
         try:
             (
-                tid,
-                texto,
-                desc,
-                data,
-                hora,
+                _data,
+                _hora,
                 rep,
-                conc,
                 lemb,
-            ) = row
-
-        except Exception:
-            return False
-
-        # Tarefas recorrentes usam a flag "lembrado"
-        # para evitar repetir a mesma ocorrencia.
-        #
-        # Tarefas comuns nao podem ser descartadas por
-        # essa flag: se o MARVIN foi fechado antes de o
-        # usuario concluir/adiar, o alerta precisa voltar
-        # na proxima execucao.
-        if lemb and rep != "Nunca":
-            return False
-
-        try:
-            hora_s = hora[:5]
-            data_original = datetime.date.fromisoformat(data)
-            hora_obj = (
-                datetime.datetime
-                .strptime(hora_s, "%H:%M")
-                .time()
-            )
+                extra,
+                ultimo,
+                _hora_base,
+            ) = cls._campos(row)
 
         except (TypeError, ValueError, IndexError):
             return False
 
-        hoje_data = now.date()
+        task_dt = cls.occurrence(row, now)
 
-        if hoje_data < data_original:
+        if task_dt is None:
             return False
-
-        if rep == "Nunca":
-            data_lembrete = data_original
-
-        else:
-            if not cls.should_remind(
-                rep,
-                data,
-                now,
-                now.strftime("%Y-%m-%d"),
-            ):
-                return False
-
-            data_lembrete = hoje_data
-
-        task_dt = datetime.datetime.combine(
-            data_lembrete,
-            hora_obj,
-        )
 
         diff = (now - task_dt).total_seconds()
 
@@ -294,9 +384,16 @@ class ReminderService:
         if rep == "Nunca":
             return diff >= 0
 
-        # Tarefa recorrente:
-        # mantem a janela curta da ocorrencia atual.
-        return 0 <= diff < 90
+        # Tarefa recorrente: lembra uma vez por ocorrencia,
+        # mesmo que o PC estivesse dormindo na hora exata.
+        if not (0 <= diff <= cls.RECURRENT_GRACE_SECONDS):
+            return False
+
+        if extra:
+            return ultimo != task_dt.strftime("%Y-%m-%d %H:%M")
+
+        # Formato antigo (sem ultimo_lembrete).
+        return not lemb
 
 
     @staticmethod

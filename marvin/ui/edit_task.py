@@ -89,6 +89,11 @@ class EditTaskWindow:
             prioridade,
         ) = row
 
+        # Valores originais: so exigimos horario futuro
+        # quando o usuario muda a data ou a hora.
+        self._data_original = str(data or "")
+        self._hora_original = str(hora or "")[:5]
+
         self.tema = self.cfg.get(
             "tema",
             "escuro",
@@ -1194,9 +1199,22 @@ class EditTaskWindow:
             return
 
 
+        agora = datetime.datetime.now()
+
+        recorrencia = self.v_rep.get()
+
+        alterou_horario = (
+            (data, hora)
+            != (self._data_original, self._hora_original)
+        )
+
+        # Renomear ou mudar a prioridade de uma tarefa
+        # vencida e permitido. So uma tarefa comum com
+        # data/hora NOVAS no passado e recusada.
         if (
-            task_dt
-            <= datetime.datetime.now()
+            recorrencia == "Nunca"
+            and alterou_horario
+            and task_dt <= agora
         ):
             self.v_err.set(
                 "Escolha um horario a partir "
@@ -1229,6 +1247,22 @@ class EditTaskWindow:
                 campo,
                 valor,
             )
+
+        # Recorrente cujo horario de hoje ja passou:
+        # considera a ocorrencia de hoje como resolvida,
+        # para nao disparar um lembrete na hora de salvar.
+        if recorrencia != "Nunca":
+            hoje_no_horario = datetime.datetime.combine(
+                agora.date(),
+                datetime.datetime.strptime(hora, "%H:%M").time(),
+            )
+
+            if hoje_no_horario <= agora:
+                self._db_update(
+                    self.tid,
+                    "ultimo_lembrete",
+                    hoje_no_horario.strftime("%Y-%m-%d %H:%M"),
+                )
 
 
         self.callback()
