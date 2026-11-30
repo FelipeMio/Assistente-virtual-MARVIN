@@ -66,6 +66,7 @@ class QuickCaptureWindow:
         self.win.maxsize(self.WIDTH, 2000)
 
         self._resultado = None
+        self._criada = False
         self._drag = (0, 0)
         self._exemplo = 0
 
@@ -125,6 +126,8 @@ class QuickCaptureWindow:
 
         corpo = ctk.CTkFrame(shell, fg_color="transparent")
         corpo.pack(fill="both", expand=True, padx=16, pady=(4, 16))
+        self._corpo = corpo
+        self._dica = topo.winfo_children()[-1]
 
         # Campo principal
         self.entry = ctk.CTkEntry(
@@ -260,6 +263,10 @@ class QuickCaptureWindow:
     # ========================================================
 
     def _criar(self):
+        # Evita criar a tarefa duas vezes com Enter repetido.
+        if self._criada:
+            return
+
         self._atualizar()
         r = self._resultado
 
@@ -270,14 +277,26 @@ class QuickCaptureWindow:
             self.entry.configure(border_color=self.c["error"])
             return
 
-        self._db_create(
-            r.titulo,
-            "",
-            r.data_iso,
-            r.hora,
-            r.recorrencia,
-            r.prioridade,
-        )
+        try:
+            self._db_create(
+                r.titulo,
+                "",
+                r.data_iso,
+                r.hora,
+                r.recorrencia,
+                r.prioridade,
+            )
+
+        except Exception:
+            logger.exception("Erro ao salvar tarefa da captura rapida.")
+            self.lbl_erro.configure(
+                text="Não consegui salvar a tarefa. Tente de novo."
+            )
+            self.entry.configure(border_color=self.c["error"])
+            return
+
+        self._criada = True
+        logger.info("Tarefa criada pela captura rapida: %s", r.titulo)
 
         quando = descrever_data(r.data).lower()
 
@@ -290,7 +309,68 @@ class QuickCaptureWindow:
         except Exception:
             pass
 
-        self.fechar()
+        self._confirmar(r, quando)
+
+    def _confirmar(self, r, quando):
+        """Mostra 'Tarefa criada' na propria janela e fecha sozinha.
+
+        O balao do MARVIN nao basta: ele pode estar escondido
+        ou no modo compacto, e ai a janela so sumia sem aviso.
+        """
+        c = self.c
+
+        for widget in self._corpo.winfo_children():
+            widget.destroy()
+
+        try:
+            self._dica.configure(text="Enter ou Esc fecha")
+        except Exception:
+            pass
+
+        cartao = ctk.CTkFrame(
+            self._corpo,
+            fg_color=c["green_bg"],
+            corner_radius=10,
+            border_width=1,
+            border_color=c["green"],
+        )
+        cartao.pack(fill="x")
+
+        ctk.CTkLabel(
+            cartao,
+            text="✓  Tarefa criada",
+            anchor="w",
+            text_color=c["green"],
+            font=_fonte(14, "bold"),
+        ).pack(fill="x", padx=16, pady=(12, 2))
+
+        ctk.CTkLabel(
+            cartao,
+            text=r.titulo,
+            anchor="w",
+            justify="left",
+            wraplength=self.WIDTH - 80,
+            text_color=c["text"],
+            font=_fonte(11, "bold"),
+        ).pack(fill="x", padx=16)
+
+        detalhes = f"{quando.capitalize()} às {r.hora}"
+        if r.recorrencia != "Nunca":
+            detalhes += f"  ·  ↻ {r.recorrencia}"
+
+        ctk.CTkLabel(
+            cartao,
+            text=detalhes,
+            anchor="w",
+            text_color=c["dim"],
+            font=_fonte(10),
+        ).pack(fill="x", padx=16, pady=(2, 12))
+
+        # Enter agora so fecha a janela.
+        self.win.bind("<Return>", lambda e: self.fechar())
+        self.win.focus_set()
+
+        self.win.after(1800, self.fechar)
 
     def fechar(self):
         try:

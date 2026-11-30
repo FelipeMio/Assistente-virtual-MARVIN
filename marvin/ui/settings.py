@@ -1,5 +1,3 @@
-import os
-import sys
 import tkinter as tk
 
 import customtkinter as ctk
@@ -1975,34 +1973,17 @@ class SettingsWindow:
         except Exception:
             pass
 
+        # O tema e aplicado na hora. Antes o MARVIN reiniciava o
+        # processo (os.execl), e no Windows o novo processo podia
+        # nao subir: o app simplesmente sumia ao salvar.
         if tema_mudou:
-            self.win.destroy()
-
-            # Para explicitamente a bandeja
-            # antes de substituir o processo.
-            tray = getattr(
-                self.comp,
-                "_tray",
-                None
-            )
-
-            if tray is not None:
-                try:
-                    tray.stop()
-                except Exception:
-                    pass
-
-            os.execl(
-                sys.executable,
-                sys.executable,
-                "-m",
-                "marvin.main",
-            )
-
-            return
+            try:
+                self.comp._apply_theme(self.cfg["tema"])
+            except Exception:
+                pass
 
         self.comp.say(
-            "Configuracoes salvas!",
+            "Configurações salvas!",
             "talking",
             2500
         )
@@ -2013,7 +1994,7 @@ class SettingsWindow:
         self._db_cleaner(30)
 
         self.comp.say(
-            "Limpeza concluida!",
+            "Limpeza concluída!",
             "talking",
             2500
         )

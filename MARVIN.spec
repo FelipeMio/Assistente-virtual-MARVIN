@@ -1,11 +1,56 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_all
 
 
 ctk_datas, ctk_binaries, ctk_hiddenimports = collect_all(
     "customtkinter"
 )
+
+
+# As extensoes sao carregadas a partir dos arquivos .py
+# (extension_loader.py), entao vao como dados, nao compiladas.
+#
+# NUNCA empacotar config.json: ele pode ter caminhos e tokens
+# locais e o instalador e distribuido para outras pessoas.
+def extension_datas():
+    raiz = Path("extensions")
+    itens = []
+
+    for arquivo in sorted(raiz.rglob("*")):
+        if not arquivo.is_file():
+            continue
+
+        if "__pycache__" in arquivo.parts:
+            continue
+
+        if arquivo.name in ("config.json", ".goe_test_command", "teste.py"):
+            continue
+
+        if arquivo.suffix not in (".py", ".md") and arquivo.name != "config.example.json":
+            continue
+
+        itens.append((str(arquivo), str(arquivo.parent)))
+
+    return itens
+
+
+# Modulos da biblioteca padrao usados so pelas extensoes.
+# Como elas nao passam pela analise do PyInstaller, precisam
+# ser declarados aqui.
+extension_hiddenimports = [
+    "csv",
+    "queue",
+    "sqlite3",
+    "urllib.parse",
+    "urllib.request",
+    "marvin.config",
+    "marvin.theme",
+    "marvin.ui.branding",
+    "marvin.ui.window_position",
+]
 
 
 a = Analysis(
@@ -18,9 +63,9 @@ a = Analysis(
     datas=ctk_datas + [
         ("marvin/assets", "marvin/assets"),
         ("assets", "assets"),
-    ],
+    ] + extension_datas(),
 
-    hiddenimports=ctk_hiddenimports,
+    hiddenimports=ctk_hiddenimports + extension_hiddenimports,
 
     hookspath=[],
     hooksconfig={},

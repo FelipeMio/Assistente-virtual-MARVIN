@@ -142,3 +142,44 @@ def test_fila_de_lembretes():
 
     fila.clear()
     assert not fila
+
+
+# ============================================================
+# M-3: lembrete lido pela thread pode estar desatualizado
+# ============================================================
+
+class TestStillValid:
+
+    valido = staticmethod(ReminderService.still_valid)
+
+    def test_sem_mudanca_continua_valido(self):
+        row = tarefa(SEX)
+        assert self.valido(row, row)
+
+    def test_tarefa_excluida(self):
+        assert not self.valido(tarefa(SEX), None)
+
+    def test_tarefa_concluida(self):
+        antiga = tarefa(SEX)
+        atual = antiga[:6] + (1, 1)
+        assert not self.valido(antiga, atual)
+
+    def test_tarefa_adiada(self):
+        assert not self.valido(tarefa(SEX), tarefa(SEX, hora="10:15"))
+
+    def test_recorrente_avancou_para_proxima_data(self):
+        antiga = tarefa(SEX, rep="Todo dia")
+        atual = tarefa(SAB, rep="Todo dia")
+        assert not self.valido(antiga, atual)
+
+    def test_recorrente_ja_lembrada(self):
+        antiga = tarefa(SEX, rep="Todo dia")
+        atual = tarefa(SEX, rep="Todo dia", lembrado=1)
+        assert not self.valido(antiga, atual)
+
+    def test_comum_ja_lembrada_continua_valida(self):
+        # Tarefa comum vencida volta a cada execucao
+        # ate ser concluida ou adiada.
+        antiga = tarefa(SEX)
+        atual = tarefa(SEX, lembrado=1)
+        assert self.valido(antiga, atual)

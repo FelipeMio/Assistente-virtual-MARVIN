@@ -28,6 +28,12 @@ def carregar_extensoes(companion):
     )
 
     if not raiz.exists():
+        # Antes era silencioso: o instalador saia sem as
+        # extensoes e nada indicava isso no log.
+        logger.warning(
+            "Pasta de extensoes nao encontrada: %s",
+            raiz,
+        )
         return []
 
     carregadas = []

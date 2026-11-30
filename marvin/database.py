@@ -486,6 +486,7 @@ def db_alterar(tid, campo, valor):
         "hora",
         "recorrencia",
         "prioridade",
+        "lembrado",
     }
 
     if campo not in campos_validos:
@@ -537,6 +538,48 @@ def db_reset_lembrado(tid):
         )
 
         con.commit()
+
+
+def db_reset_lembrado_recorrentes():
+    """
+    Libera a flag "lembrado" das tarefas recorrentes.
+
+    A flag e zerada por um timer em memoria ~95 s depois do
+    lembrete. Se o MARVIN fechar antes disso (desligar o PC,
+    sair, travar), ela ficava gravada como 1 e a tarefa nunca
+    mais era lembrada. Chamada uma vez na inicializacao.
+
+    Retorna quantas tarefas foram liberadas.
+    """
+    with _db_lock:
+        cursor.execute(
+            "UPDATE tarefas SET lembrado=0 "
+            "WHERE ativo=1 "
+            "AND concluida=0 "
+            "AND lembrado=1 "
+            "AND recorrencia<>'Nunca'"
+        )
+
+        con.commit()
+
+        return cursor.rowcount
+
+
+def db_obter_linha(tid):
+    """
+    Uma tarefa ativa no mesmo formato de db_listar()
+    (id,texto,descricao,data,hora,recorrencia,concluida,lembrado),
+    ou None se ela foi excluida.
+    """
+    with _db_lock:
+        cursor.execute(
+            "SELECT id,texto,descricao,data,hora,recorrencia,"
+            "concluida,lembrado "
+            "FROM tarefas WHERE id=? AND ativo=1",
+            (tid,),
+        )
+
+        return cursor.fetchone()
 
 
 def db_adiar(tid, nova_data, nova_hora):

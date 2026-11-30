@@ -14,15 +14,38 @@ logger = logging.getLogger(
 
 
 EXTENSION_DIR = Path(__file__).resolve().parent
+
+# Ordem de busca:
+# 1) perfil do usuario (mesmo lugar do B2B; sobrevive a
+#    reinstalacoes e funciona na versao instalada);
+# 2) pasta da extensao (forma antiga, usada no codigo-fonte).
+USER_CONFIG_FILE = (
+    Path.home()
+    / ".marvin"
+    / "extensions"
+    / "goe"
+    / "config.json"
+)
+
 CONFIG_FILE = EXTENSION_DIR / "config.json"
 
 
+def _arquivo_config():
+    for arquivo in (USER_CONFIG_FILE, CONFIG_FILE):
+        if arquivo.exists():
+            return arquivo
+
+    return None
+
+
 def _carregar_config():
-    if not CONFIG_FILE.exists():
+    arquivo = _arquivo_config()
+
+    if arquivo is None:
         return None
 
     try:
-        with CONFIG_FILE.open(
+        with arquivo.open(
             "r",
             encoding="utf-8-sig",
         ) as f:

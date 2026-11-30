@@ -105,6 +105,18 @@ def get_palette(tema):
     return dict(DARK)
 
 
+def atualizar_paleta(paleta, tema):
+    """
+    Troca as cores de `paleta` NO LUGAR (mesmo objeto).
+
+    Quem guardou uma referencia ao dicionario (como o balao
+    de fala) passa a usar o tema novo sem reiniciar o app.
+    """
+    paleta.clear()
+    paleta.update(get_palette(tema))
+    return paleta
+
+
 # ============================================================
 # PERFIS POR JANELA
 # ============================================================

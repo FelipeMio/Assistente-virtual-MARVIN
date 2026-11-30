@@ -300,6 +300,58 @@ class ReminderService:
 
 
     @staticmethod
+    def still_valid(
+        stale_row,
+        current_row,
+    ):
+        """
+        Confere se um lembrete lido pela thread ainda vale.
+
+        A thread le o banco e so depois a thread do Tk exibe
+        o lembrete. Se nesse intervalo o usuario concluiu,
+        adiou, editou ou excluiu a tarefa, `stale_row` esta
+        desatualizada e o alerta nao deve aparecer.
+
+        `current_row` e a mesma tarefa relida do banco
+        (None se foi excluida). Funcao pura, testavel.
+        """
+        if current_row is None:
+            return False
+
+        try:
+            data_antiga = stale_row[3]
+            hora_antiga = stale_row[4]
+
+            (
+                _tid,
+                _texto,
+                _desc,
+                data,
+                hora,
+                rep,
+                conc,
+                lemb,
+            ) = current_row
+
+        except Exception:
+            return False
+
+        if conc:
+            return False
+
+        # Adiada, editada ou recorrente ja avancada
+        # para a proxima ocorrencia.
+        if (data, hora) != (data_antiga, hora_antiga):
+            return False
+
+        # Recorrente cuja ocorrencia ja foi lembrada.
+        if rep != "Nunca" and lemb:
+            return False
+
+        return True
+
+
+    @staticmethod
     def should_remind(
         rep,
         data,

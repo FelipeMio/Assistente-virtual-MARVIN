@@ -79,3 +79,15 @@ extensions/
     ├── monitor.py
     ├── config.example.json
     └── README.md
+```
+
+---
+
+# Configuração
+
+Copie `config.example.json` para um destes lugares e ajuste os valores:
+
+1. `%USERPROFILE%\.marvin\extensions\goe\config.json` (recomendado: funciona na versão instalada e sobrevive a reinstalações);
+2. `extensions/goe/config.json` (forma antiga, ao rodar pelo código-fonte).
+
+Se os dois existirem, vale o do perfil do usuário. O `config.json` nunca entra no instalador nem no Git.

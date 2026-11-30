@@ -31,7 +31,7 @@ if sys.platform == "win32":
             ]
 
 from .config import load_cfg, save_cfg
-from .theme import get_palette, get_modern_palette
+from .theme import atualizar_paleta, get_palette, get_modern_palette
 from .logging_config import configure_logging
 
 from .notifications import NotificationManager
@@ -73,6 +73,8 @@ from marvin.database import (
     db_obter,
     db_marcar_lembrado,
     db_reset_lembrado,
+    db_reset_lembrado_recorrentes,
+    db_obter_linha,
     db_adiar,
     db_streak_hoje,
     db_limpar_antigas,
@@ -777,6 +779,16 @@ class MarvinCompanion:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Marvin")
+
+        # Erros em cliques e timers do Tk iam so para o console
+        # (que nao existe quando o MARVIN roda pelo atalho).
+        # Agora ficam registrados no log.
+        self.root.report_callback_exception = (
+            lambda exc, val, tb: logger.error(
+                "Erro nao tratado na interface.",
+                exc_info=(exc, val, tb),
+            )
+        )
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.config(bg=TK)
@@ -1143,6 +1155,23 @@ class MarvinCompanion:
             ),
         )
 
+        # Recorrentes que ficaram marcadas como "lembrado"
+        # porque o MARVIN fechou antes do reset de ~95 s.
+        try:
+            liberadas = db_reset_lembrado_recorrentes()
+
+            if liberadas:
+                logger.info(
+                    "%s tarefa(s) recorrente(s) liberada(s) "
+                    "para lembrar novamente.",
+                    liberadas,
+                )
+
+        except Exception:
+            logger.exception(
+                "Erro ao liberar lembretes recorrentes."
+            )
+
         self._lifecycle.start()
 
         # Ponte temporaria usada pela Home.
@@ -1379,6 +1408,17 @@ class MarvinCompanion:
             )
 
 
+    def _apply_theme(self, tema):
+        """Aplica o tema na hora, sem reiniciar o MARVIN."""
+        atualizar_paleta(C, tema)
+
+        ctk.set_appearance_mode(
+            "Light" if tema == "claro" else "Dark"
+        )
+
+        logger.info("Tema alterado para %s.", tema)
+
+
     def _reload_sprites(self):
         """
         Recarrega os assets e entrega ao renderer.
@@ -1438,7 +1478,7 @@ class MarvinCompanion:
         tarefa = atual[1]
 
         defaults = (
-            WaitingPhrasesWindow.DEFAULTS
+            WaitingPhrasesWindowUI.DEFAULTS
         )
 
         frases = cfg.get(
@@ -1652,6 +1692,43 @@ class MarvinCompanion:
             pass
 
     def _animate(self):
+        """
+        Executa um quadro da animacao.
+
+        Se o quadro der erro, registra no log e agenda o
+        proximo mesmo assim. Antes, qualquer excecao aqui
+        interrompia o loop e o MARVIN ficava congelado.
+        """
+        try:
+            self._animate_frame()
+
+        except Exception as exc:
+            msg = repr(exc)
+
+            # Evita encher o log com o mesmo erro a cada 50 ms.
+            if msg != getattr(self, "_last_animate_error", None):
+                self._last_animate_error = msg
+                logger.exception(
+                    "Erro na animacao (o MARVIN continua rodando)."
+                )
+
+        if (
+            self._animation_running
+            and self._animation_job is None
+        ):
+            try:
+                self._animation_job = (
+                    self.root.after(
+                        self.ANIMATION_TICK_MS,
+                        self._animate,
+                    )
+                )
+
+            except tk.TclError:
+                self._animation_running = False
+
+
+    def _animate_frame(self):
         if not self._animation_running:
             return
 
@@ -1855,6 +1932,31 @@ class MarvinCompanion:
         ):
             return
 
+        # A linha veio da thread de lembretes e pode estar
+        # desatualizada: confere no banco antes de exibir.
+        try:
+            atual = db_obter_linha(tid)
+
+        except Exception:
+            # Na duvida, mostrar e mais seguro que perder.
+            logger.exception(
+                "Erro ao revalidar lembrete %s.",
+                tid,
+            )
+            atual = row
+
+        if not ReminderService.still_valid(row, atual):
+            return
+
+        row = atual
+        rep = row[5]
+
+        logger.info(
+            "Lembrete exibido: tarefa %s (%s).",
+            tid,
+            rep,
+        )
+
         db_marcar_lembrado(tid)
 
         # Tarefas recorrentes podem ser lembradas novamente
@@ -1941,7 +2043,12 @@ class MarvinCompanion:
 
 # =============================================================================
 if __name__ == "__main__":
-    MarvinCompanion().run()
+    # Caminho usado pelo atalho de inicializacao com o Windows
+    # (pythonw -m marvin.main).
+    from .single_instance import garantir_instancia_unica
+
+    if garantir_instancia_unica():
+        MarvinCompanion().run()
 
 
 

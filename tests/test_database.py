@@ -226,3 +226,57 @@ def test_recurring_weekdays(
     assert result is not None
     assert result > original
     assert result.weekday() in allowed
+
+
+# ============================================================
+# A-1: flag "lembrado" presa em tarefas recorrentes
+# ============================================================
+
+def test_reset_lembrado_recorrentes_libera_so_recorrentes_pendentes(
+    database,
+):
+    db = database
+
+    hoje = datetime.date.today().isoformat()
+
+    for texto, recorrencia in (
+        ("diaria", "Todo dia"),
+        ("comum", "Nunca"),
+        ("concluida", "Todo dia"),
+    ):
+        db.db_criar(texto, "", hoje, "09:00", recorrencia)
+
+    ids = {row[1]: row[0] for row in db.db_listar()}
+
+    for tid in ids.values():
+        db.db_marcar_lembrado(tid)
+
+    # Concluida: marca direto, sem avancar a recorrencia.
+    db.cursor.execute(
+        "UPDATE tarefas SET concluida=1 WHERE id=?",
+        (ids["concluida"],),
+    )
+    db.con.commit()
+
+    assert db.db_reset_lembrado_recorrentes() == 1
+
+    lembrado = {row[1]: row[7] for row in db.db_listar()}
+
+    assert lembrado["diaria"] == 0
+    assert lembrado["comum"] == 1
+    assert lembrado["concluida"] == 1
+
+    # Idempotente.
+    assert db.db_reset_lembrado_recorrentes() == 0
+
+
+def test_obter_linha_mesmo_formato_de_listar(database):
+    db = database
+
+    tid, _ = _create_task(db)
+
+    assert db.db_obter_linha(tid) == db.db_listar()[0]
+
+    db.db_excluir(tid)
+
+    assert db.db_obter_linha(tid) is None

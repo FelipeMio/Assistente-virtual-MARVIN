@@ -224,10 +224,26 @@ class GOEMonitor:
         self._em_alerta = False
         self._ativo = True
 
+        # Versao do arquivo cuja leitura falhou; evita repetir
+        # o mesmo aviso no log a cada 30 s.
+        self._mtime_com_falha = None
+
 
     @property
     def em_alerta(self):
         return self._em_alerta
+
+
+    def _falha_leitura(self, mtime, mensagem, detalhe):
+        if mtime == self._mtime_com_falha:
+            return
+
+        self._mtime_com_falha = mtime
+
+        logger.warning(
+            mensagem,
+            detalhe,
+        )
 
 
     def start(self):
@@ -390,20 +406,39 @@ class GOEMonitor:
                 self._agendar()
                 return
 
-            self._ultimo_mtime = mtime
+            # O mtime so e marcado como processado depois de
+            # uma leitura valida. Se o arquivo estiver bloqueado
+            # (Excel/Navicat) ou ainda sendo gravado, a leitura
+            # e repetida no proximo ciclo em vez de descartada.
+            try:
+                status = ler_status_goe(
+                    self.arquivo
+                )
 
-            status = ler_status_goe(
-                self.arquivo
-            )
+            except OSError as exc:
+                self._falha_leitura(
+                    mtime,
+                    "Nao foi possivel ler o CSV (nova tentativa "
+                    "no proximo ciclo): %s",
+                    exc,
+                )
+
+                self._agendar()
+                return
 
             if not status.get("ok"):
-                logger.warning(
-                    "CSV invalido: %s",
+                self._falha_leitura(
+                    mtime,
+                    "CSV invalido (nova tentativa no "
+                    "proximo ciclo): %s",
                     status,
                 )
 
                 self._agendar()
                 return
+
+            self._ultimo_mtime = mtime
+            self._mtime_com_falha = None
 
             # -------------------------------------------------
             # HISTORICO
