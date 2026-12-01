@@ -157,7 +157,28 @@ def _set_startup_enabled(enabled):
         return False
 
     try:
-        if enabled:
+        if enabled and getattr(sys, "frozen", False):
+            # Rodando pelo MARVIN.exe instalado:
+            # inicia o proprio executavel.
+            exe = Path(sys.executable)
+
+            conteudo = (
+                "@echo off\n"
+                f'cd /d "{exe.parent}"\n'
+                f'start "" "{exe}"\n'
+            )
+
+            arquivo.parent.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
+            arquivo.write_text(
+                conteudo,
+                encoding="utf-8"
+            )
+
+        elif enabled:
             # Estrutura:
             # projeto/
             #   marvin/

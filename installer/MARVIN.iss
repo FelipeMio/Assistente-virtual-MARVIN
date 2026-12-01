@@ -1,5 +1,5 @@
 #define MyAppName "MARVIN"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "FelipeMio"
 #define MyAppExeName "MARVIN.exe"
 
@@ -10,7 +10,7 @@ AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 
-VersionInfoVersion=0.1.0.0
+VersionInfoVersion=0.2.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=MARVIN - Assistente Virtual
 VersionInfoProductName={#MyAppName}
