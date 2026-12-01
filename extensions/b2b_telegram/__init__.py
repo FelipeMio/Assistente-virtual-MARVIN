@@ -6,6 +6,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from .agrupamento import agrupar_avisos
 from .alert import B2BAlertWindow
 from .monitor import B2BTelegramMonitor
 from .parser import extrair_arquivos
@@ -111,7 +112,8 @@ def iniciar_extensao(comp):
     estado = {
         "janela": None,
         "aviso_ativo": False,
-        "notification_id": None,
+        # Um aviso agrupado cobre varias notificacoes.
+        "notification_ids": [],
         "expires_at": None,
     }
 
@@ -219,11 +221,12 @@ def iniciar_extensao(comp):
             )
 
     def entendi():
-        notification_id = estado.get(
-            "notification_id"
-        )
+        for notification_id in estado.get(
+            "notification_ids"
+        ) or []:
+            if not notification_id:
+                continue
 
-        if notification_id:
             try:
                 comp.notifications.marcar_como_lida(
                     notification_id
@@ -236,7 +239,7 @@ def iniciar_extensao(comp):
 
         estado["janela"] = None
         estado["aviso_ativo"] = False
-        estado["notification_id"] = None
+        estado["notification_ids"] = []
         estado["expires_at"] = None
 
         limpar_balao()
@@ -268,7 +271,7 @@ def iniciar_extensao(comp):
 
         estado["janela"] = None
         estado["aviso_ativo"] = False
-        estado["notification_id"] = None
+        estado["notification_ids"] = []
         estado["expires_at"] = None
 
         limpar_balao()
@@ -281,9 +284,10 @@ def iniciar_extensao(comp):
 
     def mostrar_aviso(
         mensagem,
-        notification_id=None,
+        notification_ids=None,
         expira_em=None,
         restantes=0,
+        quantidade=1,
     ):
         if expira_em is None:
             expira_em = (
@@ -291,9 +295,11 @@ def iniciar_extensao(comp):
                 + ALERT_TTL_SECONDS
             )
 
-        estado["notification_id"] = (
-            notification_id
-        )
+        estado["notification_ids"] = [
+            nid
+            for nid in (notification_ids or [])
+            if nid
+        ]
 
         estado["expires_at"] = (
             expira_em
@@ -320,8 +326,12 @@ def iniciar_extensao(comp):
             comp._bubble_hover = None
 
             comp.say(
-                "Novo aviso do B2B. "
-                "Confirme quando visualizar.",
+                (
+                    "Novo aviso do B2B. "
+                    if quantidade == 1
+                    else f"{quantidade} avisos do B2B. "
+                )
+                + "Confirme quando visualizar.",
                 "alert",
                 2000000000,
             )
@@ -343,7 +353,8 @@ def iniciar_extensao(comp):
         )
 
         logger.info(
-            "Aviso exibido no MARVIN."
+            "Aviso exibido no MARVIN (%s mensagem(ns)).",
+            quantidade,
         )
 
     def processar_fila():
@@ -373,19 +384,18 @@ def iniciar_extensao(comp):
 
         # Procura a proxima mensagem ainda
         # dentro da janela de 24 horas.
-        if not estado["aviso_ativo"]:
+        # Tudo que acumulou (ex.: durante a noite)
+        # vira UM aviso, com um unico "Entendi".
+        if not estado["aviso_ativo"] and pendentes:
+            agora = time.time()
+            validos = []
 
             while pendentes:
-                (
-                    mensagem,
-                    notification_id,
-                    expira_em,
-                ) = pendentes.popleft()
-
+                item = pendentes.popleft()
 
                 # A mensagem continua no historico,
                 # mas nao deve mais abrir popup.
-                if time.time() >= expira_em:
+                if agora >= item[2]:
                     logger.info(
                         "Aviso pendente expirado. "
                         "Historico preservado."
@@ -393,15 +403,51 @@ def iniciar_extensao(comp):
 
                     continue
 
+                validos.append(item)
 
-                mostrar_aviso(
+            if len(validos) == 1:
+                (
                     mensagem,
                     notification_id,
                     expira_em,
-                    restantes=len(pendentes),
+                    _texto,
+                ) = validos[0]
+
+                mostrar_aviso(
+                    mensagem,
+                    [notification_id],
+                    expira_em,
                 )
 
-                break
+            elif validos:
+                try:
+                    mensagem = agrupar_avisos(
+                        [
+                            (
+                                texto,
+                                expira_em - ALERT_TTL_SECONDS,
+                            )
+                            for _m, _nid, expira_em, texto in validos
+                        ],
+                        extrair_arquivos,
+                    )
+
+                except Exception:
+                    logger.exception(
+                        "Erro ao agrupar avisos."
+                    )
+
+                    mensagem = "\n\n".join(
+                        [f"{len(validos)} avisos do B2B."]
+                        + [m for m, *_ in validos]
+                    )
+
+                mostrar_aviso(
+                    mensagem,
+                    [nid for _m, nid, *_ in validos],
+                    max(item[2] for item in validos),
+                    quantidade=len(validos),
+                )
 
 
         try:
@@ -454,6 +500,7 @@ def iniciar_extensao(comp):
                 mensagem,
                 notification_id,
                 expira_em,
+                texto,
             )
         )
 
