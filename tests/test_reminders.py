@@ -231,3 +231,149 @@ class TestStillValid:
         antiga = tarefa(SEX)
         atual = tarefa(SEX, lembrado=1)
         assert self.valido(antiga, atual)
+
+
+# ============================================================
+# AGENDAMENTO (thread principal, via root.after)
+# ============================================================
+
+PASSADO = datetime.date(2000, 1, 1)
+FUTURO = datetime.date(2999, 1, 1)
+
+
+class FakeRoot:
+    """Imita root.after/after_cancel sem abrir janela."""
+
+    def __init__(self):
+        self.jobs = {}
+        self._next = 0
+        self.destroyed = False
+
+    def after(self, ms, func):
+        if self.destroyed:
+            import tkinter
+            raise tkinter.TclError("application has been destroyed")
+
+        self._next += 1
+        job = f"after#{self._next}"
+        self.jobs[job] = func
+        return job
+
+    def after_cancel(self, job):
+        self.jobs.pop(job, None)
+
+    def run_pending(self):
+        jobs = list(self.jobs.items())
+        self.jobs.clear()
+
+        for _job, func in jobs:
+            func()
+
+
+def _service(rows, entregues, **kw):
+    root = FakeRoot()
+
+    service = ReminderService(
+        root,
+        list_tasks=lambda apenas_pendentes=True: rows,
+        on_due=entregues.append,
+        **kw,
+    )
+
+    return root, service
+
+
+class TestAgendamento:
+
+    def test_start_agenda_e_stop_cancela(self):
+        root, service = _service([], [])
+
+        service.start()
+        assert service.running
+        assert len(root.jobs) == 1
+
+        service.stop()
+        assert not service.running
+        assert root.jobs == {}
+
+    def test_start_duas_vezes_nao_duplica(self):
+        root, service = _service([], [])
+
+        service.start()
+        service.start()
+
+        assert len(root.jobs) == 1
+
+    def test_ciclo_entrega_vencidas_e_reagenda(self):
+        entregues = []
+        vencida = tarefa(PASSADO)
+        futura = tarefa(FUTURO)
+        root, service = _service([vencida, futura], entregues)
+
+        service.start()
+        root.run_pending()
+
+        assert entregues == [vencida]
+        assert len(root.jobs) == 1
+
+    def test_erro_ao_listar_nao_para_o_servico(self):
+        root = FakeRoot()
+
+        def quebra(apenas_pendentes=True):
+            raise RuntimeError("banco ocupado")
+
+        service = ReminderService(root, list_tasks=quebra, on_due=lambda r: None)
+
+        service.start()
+        root.run_pending()
+
+        assert service.running
+        assert len(root.jobs) == 1
+
+    def test_erro_em_uma_tarefa_nao_bloqueia_as_outras(self):
+        entregues = []
+        a = tarefa(PASSADO, hora="09:00")
+        b = tarefa(PASSADO, hora="10:00")
+
+        def on_due(row):
+            if row is a:
+                raise RuntimeError("falhou")
+            entregues.append(row)
+
+        root = FakeRoot()
+        service = ReminderService(
+            root,
+            list_tasks=lambda apenas_pendentes=True: [a, b],
+            on_due=on_due,
+        )
+
+        service.check_now()
+
+        assert entregues == [b]
+
+    def test_janela_destruida_encerra_sem_erro(self):
+        root, service = _service([], [])
+        root.destroyed = True
+
+        service.start()
+
+        assert not service.running
+
+    def test_stop_durante_o_ciclo_nao_reagenda(self):
+        root = FakeRoot()
+        service = None
+
+        def on_due(row):
+            service.stop()
+
+        service = ReminderService(
+            root,
+            list_tasks=lambda apenas_pendentes=True: [tarefa(PASSADO)],
+            on_due=on_due,
+        )
+
+        service.start()
+        root.run_pending()
+
+        assert root.jobs == {}
+

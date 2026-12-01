@@ -1,6 +1,5 @@
 import datetime
 import logging
-import threading
 import tkinter as tk
 
 
@@ -98,9 +97,15 @@ class ReminderQueue:
 
 class ReminderService:
     """
-    Monitora tarefas pendentes em background
-    e entrega lembretes vencidos para a thread
-    principal do Tkinter.
+    Verifica periodicamente as tarefas pendentes e
+    entrega os lembretes vencidos para a interface.
+
+    Roda na thread principal do Tkinter, agendado com
+    root.after(). Antes usava uma thread separada que
+    chamava root.after() de fora da thread principal,
+    o que o Tkinter nao garante e pode travar o app de
+    forma rara e dificil de reproduzir. A consulta ao
+    banco e instantanea, entao nao pesa na interface.
     """
 
     def __init__(
@@ -122,96 +127,105 @@ class ReminderService:
             poll_seconds
         )
 
-        self._stop_event = (
-            threading.Event()
-        )
-
-        self._thread = None
+        self._running = False
+        self._job = None
 
 
     @property
     def running(self):
-        return (
-            self._thread is not None
-            and self._thread.is_alive()
-        )
+        return self._running
 
 
     def start(self):
-        if self.running:
+        if self._running:
             return
 
-        self._stop_event.clear()
-
-        self._thread = threading.Thread(
-            target=self._run,
-            name="marvin-reminders",
-            daemon=True,
-        )
-
-        self._thread.start()
+        self._running = True
+        self._schedule()
 
 
     def stop(self):
-        self._stop_event.set()
+        self._running = False
 
-        thread = self._thread
+        job = self._job
+        self._job = None
 
-        if thread is None:
+        if job is None:
             return
 
-        if thread is threading.current_thread():
+        try:
+            self.root.after_cancel(
+                job
+            )
+
+        except Exception:
+            pass
+
+
+    def _schedule(self):
+        try:
+            self._job = self.root.after(
+                max(1, int(self.poll_seconds * 1000)),
+                self._tick,
+            )
+
+        except tk.TclError:
+            # Janela ja destruida (encerrando o app).
+            self._running = False
+            self._job = None
+
+
+    def _tick(self):
+        self._job = None
+
+        if not self._running:
             return
 
-        if thread.is_alive():
-            thread.join(
-                timeout=2.0
+        try:
+            self.check_now()
+
+        except Exception:
+            logger.exception(
+                "Erro ao verificar lembretes."
             )
 
-        if not thread.is_alive():
-            self._thread = None
+        finally:
+            if self._running:
+                self._schedule()
 
 
+    def check_now(self, now=None):
+        """
+        Verifica as tarefas uma vez e entrega as vencidas.
 
-    def _run(self):
-        while not self._stop_event.wait(
-            self.poll_seconds
-        ):
-            now = (
-                datetime.datetime.now()
+        Um erro em uma tarefa nao impede as outras de
+        serem lembradas.
+        """
+        now = now or datetime.datetime.now()
+
+        try:
+            rows = self._list_tasks(
+                apenas_pendentes=True
             )
+
+        except Exception:
+            logger.exception(
+                "Erro ao listar lembretes."
+            )
+
+            return
+
+        for row in rows:
+            if not self.is_due(row, now):
+                continue
 
             try:
-                rows = self._list_tasks(
-                    apenas_pendentes=True
-                )
+                self._on_due(row)
 
             except Exception:
                 logger.exception(
-                    "Erro ao listar lembretes."
+                    "Erro ao exibir lembrete."
                 )
-
-                continue
-
-
-            for row in rows:
-
-                if self._stop_event.is_set():
-                    break
-
-                if (
-                    self.is_due(row, now)
-                    and not self._stop_event.is_set()
-                ):
-                    try:
-                        self.root.after(
-                            0,
-                            lambda r=row:
-                                self._on_due(r),
-                        )
-
-                    except tk.TclError:
-                        return
 
 
     # Quanto tempo depois do horario uma ocorrencia
