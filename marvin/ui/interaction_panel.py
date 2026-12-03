@@ -852,6 +852,25 @@ class InteractionPanel:
 
 
         # ====================================================
+        # MANUAL (so quando a extensao estiver configurada)
+        # ====================================================
+
+        if callable(
+            getattr(self.comp, "abrir_manual", None)
+        ):
+            self._button(
+                parent,
+
+                "Manual",
+
+                lambda: [
+                    self._close(),
+                    self.comp._open_manual()
+                ],
+            )
+
+
+        # ====================================================
         # TAREFAS + NOVA TAREFA
         # ====================================================
 

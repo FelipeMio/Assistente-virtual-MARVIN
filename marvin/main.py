@@ -1051,6 +1051,7 @@ class MarvinCompanion:
             on_show=self._show_marvin,
             on_new_task=self._tray_new_task,
             on_home=self._open_home,
+            on_manual=self._open_manual,
             on_toggle_compact=self._toggle_np,
             compact_enabled=lambda:
                 self._compact_enabled,
@@ -1272,6 +1273,27 @@ class MarvinCompanion:
             abrir_resumo=self._routine.summary,
             abrir_config=lambda:
                 SettingsWindow(self.root, self),
+        )
+
+
+    def _open_manual(self):
+        """
+        Abre a busca no manual (extensao "manual").
+
+        A extensao registra self.abrir_manual ao carregar.
+        """
+        abrir = getattr(self, "abrir_manual", None)
+
+        if callable(abrir):
+            abrir()
+            return
+
+        self._show_marvin()
+        self.say(
+            "Manual nao configurado. "
+            "Rode ferramentas/gerar_manual.py.",
+            "talking",
+            5000,
         )
 
 

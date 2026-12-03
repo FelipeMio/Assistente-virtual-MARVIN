@@ -1,0 +1,582 @@
+"""Janela do manual: busca a esquerda, manual da tarefa a direita."""
+
+import logging
+import os
+import sys
+import tkinter as tk
+
+import customtkinter as ctk
+from PIL import Image, ImageTk
+
+from marvin.config import load_cfg
+from marvin.theme import get_modern_palette
+
+from .busca import buscar
+from .indice import PASTA_IMAGENS, registros_de_busca
+
+
+logger = logging.getLogger("marvin.extensions.manual")
+
+_janela_aberta = None
+
+# Os prints sao recortados em alta resolucao (2,5x o PDF).
+# Na tela ficam ~1,4x o tamanho do PDF: nitidos e sem
+# ocupar mais espaco que o necessario.
+ESCALA_PRINT = 0.56
+
+
+def _cores():
+    tema = load_cfg().get("tema", "escuro")
+
+    try:
+        return get_modern_palette(tema, "task_form")
+    except Exception:
+        return {
+            "bg": "#1A1915", "card": "#232220", "surface": "#2C2B28",
+            "text": "#EFEDE8", "dim": "#9C9990", "border": "#34332F",
+            "hover": "#2C2B28", "accent": "#D97757", "on_accent": "#FFFFFF",
+            "input": "#2C2B28", "medium_bg": "#49351F", "medium_fg": "#E8B86D",
+        }
+
+
+def _fonte(tamanho, peso="normal", inclinada=False):
+    return ctk.CTkFont(
+        family="Segoe UI", size=tamanho, weight=peso,
+        slant="italic" if inclinada else "roman",
+    )
+
+
+class JanelaManual:
+
+    LARGURA = 1120
+    ALTURA = 760
+    LARGURA_LISTA = 330
+
+    def __init__(self, comp, dados, pasta):
+        self.comp = comp
+        self.pasta = pasta
+        self.c = _cores()
+
+        self._definir_dados(dados)
+
+        self._manual = None
+        self._cartoes = []
+        self._fotos = []
+        self._conteudo = []
+        self._busca_job = None
+        self._resize_job = None
+        self._largura_desenhada = 0
+
+        self.win = ctk.CTkToplevel(comp.root)
+        self.win.title("Manual - MARVIN")
+        self.win.configure(fg_color=self.c["bg"])
+        self.win.minsize(780, 480)
+
+        self._centralizar()
+        self._montar()
+
+        self.win.bind("<Escape>", lambda e: self.fechar())
+        self.win.protocol("WM_DELETE_WINDOW", self.fechar)
+
+        self.win.after(150, self._trazer_para_frente)
+
+    def _definir_dados(self, dados):
+        self.dados = dados
+        self.registros = registros_de_busca(dados)
+
+    # ---------------------------------------------------------
+    # Janela
+    # ---------------------------------------------------------
+
+    def _centralizar(self):
+        sw = self.win.winfo_screenwidth()
+        sh = self.win.winfo_screenheight()
+        w = min(self.LARGURA, sw - 80)
+        h = min(self.ALTURA, sh - 120)
+        x = max(0, (sw - w) // 2)
+        y = max(0, (sh - h) // 2 - 20)
+        self.win.geometry(f"{w}x{h}+{x}+{y}")
+
+    def _trazer_para_frente(self):
+        try:
+            self.win.deiconify()
+            self.win.lift()
+            self.win.attributes("-topmost", True)
+            self.win.after(300, lambda: self.win.attributes("-topmost", False))
+            self.entrada.focus_set()
+        except tk.TclError:
+            pass
+
+    def fechar(self):
+        global _janela_aberta
+
+        self._limpar_conteudo()
+
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
+
+        _janela_aberta = None
+
+    # ---------------------------------------------------------
+    # Layout
+    # ---------------------------------------------------------
+
+    def _montar(self):
+        c = self.c
+
+        self.win.grid_columnconfigure(1, weight=1)
+        self.win.grid_rowconfigure(0, weight=1)
+
+        # ---- busca
+        esquerda = ctk.CTkFrame(
+            self.win, width=self.LARGURA_LISTA,
+            fg_color=c["card"], corner_radius=12,
+        )
+        esquerda.grid(row=0, column=0, sticky="nsew", padx=(14, 7), pady=14)
+        esquerda.grid_propagate(False)
+        esquerda.grid_columnconfigure(0, weight=1)
+        esquerda.grid_rowconfigure(3, weight=1)
+
+        ctk.CTkLabel(
+            esquerda, text="Pergunte ao manual",
+            text_color=c["text"], font=_fonte(15, "bold"), anchor="w",
+        ).grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 2))
+
+        ctk.CTkLabel(
+            esquerda,
+            text="Digite a dúvida com suas palavras. Enter abre o primeiro resultado.",
+            text_color=c["dim"], font=_fonte(10), anchor="w",
+            justify="left", wraplength=self.LARGURA_LISTA - 36,
+        ).grid(row=1, column=0, sticky="ew", padx=16)
+
+        self.entrada = ctk.CTkEntry(
+            esquerda,
+            placeholder_text="Ex.: como fazer as baixas do dia",
+            height=38, corner_radius=9,
+            fg_color=c.get("input", c["surface"]),
+            border_color=c["border"], text_color=c["text"],
+            font=_fonte(12),
+        )
+        self.entrada.grid(row=2, column=0, sticky="new", padx=16, pady=(12, 8))
+        self.entrada.bind("<KeyRelease>", self._agendar_busca)
+        self.entrada.bind("<Return>", lambda e: self._abrir_primeiro())
+
+        self.lista = ctk.CTkScrollableFrame(
+            esquerda, fg_color="transparent", corner_radius=0,
+        )
+        self.lista.grid(row=3, column=0, sticky="nsew", padx=6, pady=(0, 6))
+
+        self.contador = ctk.CTkLabel(
+            esquerda, text="", text_color=c["dim"],
+            font=_fonte(9), anchor="w",
+        )
+        self.contador.grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 10))
+
+        # ---- manual
+        direita = ctk.CTkFrame(self.win, fg_color=c["card"], corner_radius=12)
+        direita.grid(row=0, column=1, sticky="nsew", padx=(7, 14), pady=14)
+        direita.grid_columnconfigure(0, weight=1)
+        direita.grid_rowconfigure(1, weight=1)
+
+        topo = ctk.CTkFrame(direita, fg_color="transparent")
+        topo.grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 8))
+        topo.grid_columnconfigure(0, weight=1)
+
+        self.titulo = ctk.CTkLabel(
+            topo, text="", text_color=c["text"],
+            font=_fonte(18, "bold"), anchor="w", justify="left",
+        )
+        self.titulo.grid(row=0, column=0, sticky="ew")
+
+        self.meta = ctk.CTkLabel(
+            topo, text="", text_color=c["accent"],
+            font=_fonte(10, "bold"), anchor="w",
+        )
+        self.meta.grid(row=1, column=0, sticky="ew")
+
+        ctk.CTkButton(
+            topo, text="PDF original", width=104, height=32,
+            corner_radius=8, fg_color="transparent",
+            border_width=1, border_color=c["border"],
+            hover_color=c["hover"], text_color=c["dim"],
+            font=_fonte(10, "bold"), command=self._abrir_pdf,
+        ).grid(row=0, column=1, rowspan=2, sticky="e")
+
+        self.corpo = ctk.CTkScrollableFrame(
+            direita, fg_color="transparent", corner_radius=0,
+        )
+        self.corpo.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 10))
+        self.corpo.grid_columnconfigure(0, weight=1)
+
+        # Observa a moldura externa: o <Configure> do frame interno
+        # e o que o CTkScrollableFrame usa para atualizar a rolagem.
+        self.corpo._parent_frame.bind(
+            "<Configure>", self._ao_redimensionar, add="+",
+        )
+
+        self._buscar()
+
+    # ---------------------------------------------------------
+    # Busca
+    # ---------------------------------------------------------
+
+    def definir_consulta(self, consulta):
+        self.entrada.delete(0, "end")
+
+        if consulta:
+            self.entrada.insert(0, consulta)
+
+        self._buscar()
+
+        if consulta:
+            self._abrir_primeiro()
+
+    def _agendar_busca(self, event=None):
+        if event is not None and event.keysym in ("Return", "Escape"):
+            return
+
+        if self._busca_job is not None:
+            self.win.after_cancel(self._busca_job)
+
+        self._busca_job = self.win.after(180, self._buscar)
+
+    def _resultados(self):
+        return buscar(self.registros, self.entrada.get().strip(), limite=40)
+
+    def _buscar(self):
+        self._busca_job = None
+
+        resultados = self._resultados()
+        self._desenhar_lista(resultados)
+
+        if self.entrada.get().strip():
+            n = len(resultados)
+            self.contador.configure(
+                text=f"{n} resultado" + ("" if n == 1 else "s")
+            )
+        else:
+            self.contador.configure(
+                text=f"{len(self.registros)} tarefas · {self.dados.get('fonte', '')}"
+            )
+
+        if self._manual is None and resultados:
+            self.mostrar(resultados[0][0]["manual"])
+
+    def _abrir_primeiro(self):
+        if self._busca_job is not None:
+            self.win.after_cancel(self._busca_job)
+            self._buscar()
+
+        resultados = self._resultados()
+
+        if resultados:
+            self.mostrar(resultados[0][0]["manual"])
+
+    def _desenhar_lista(self, resultados):
+        for cartao in self._cartoes:
+            cartao.destroy()
+        self._cartoes = []
+
+        if not resultados:
+            vazio = ctk.CTkLabel(
+                self.lista,
+                text="Nada encontrado.\nTente outras palavras, como o nome "
+                     "do cliente ou da tarefa.",
+                text_color=self.c["dim"], font=_fonte(11), justify="left",
+                wraplength=self.LARGURA_LISTA - 50,
+            )
+            vazio.pack(anchor="w", padx=10, pady=12)
+            self._cartoes.append(vazio)
+            return
+
+        for registro, _pontos, trecho in resultados:
+            self._cartoes.append(self._cartao(registro, trecho))
+
+    def _cartao(self, registro, trecho):
+        c = self.c
+        manual = registro["manual"]
+        selecionado = self._manual is not None and manual["id"] == self._manual["id"]
+
+        cartao = ctk.CTkFrame(
+            self.lista, corner_radius=9,
+            fg_color=c["hover"] if selecionado else "transparent",
+            border_width=1,
+            border_color=c["accent"] if selecionado else c["border"],
+        )
+        cartao.pack(fill="x", padx=4, pady=3)
+
+        widgets = [
+            ctk.CTkLabel(
+                cartao, text=manual["titulo"], text_color=c["text"],
+                font=_fonte(12, "bold"), anchor="w", justify="left",
+                wraplength=self.LARGURA_LISTA - 60,
+            ),
+            ctk.CTkLabel(
+                cartao, text=manual.get("grupo") or "", text_color=c["accent"],
+                font=_fonte(9, "bold"), anchor="w",
+            ),
+        ]
+
+        texto = trecho or manual.get("resumo", "")
+
+        if texto:
+            widgets.append(
+                ctk.CTkLabel(
+                    cartao, text=texto, text_color=c["dim"],
+                    font=_fonte(10), anchor="w", justify="left",
+                    wraplength=self.LARGURA_LISTA - 60,
+                )
+            )
+
+        for i, w in enumerate(widgets):
+            w.pack(fill="x", padx=12,
+                   pady=(8 if i == 0 else 0, 8 if i == len(widgets) - 1 else 0))
+
+        for w in [cartao] + widgets:
+            w.bind("<Button-1>", lambda e, m=manual: self.mostrar(m))
+            w.configure(cursor="hand2")
+
+        return cartao
+
+    # ---------------------------------------------------------
+    # Manual da tarefa
+    # ---------------------------------------------------------
+
+    def mostrar(self, manual):
+        self._manual = manual
+
+        self.titulo.configure(text=manual["titulo"])
+
+        meta = manual.get("grupo") or ""
+        if manual.get("pagina"):
+            meta = f"{meta} · pág. {manual['pagina']} do PDF" if meta else f"pág. {manual['pagina']} do PDF"
+        self.meta.configure(text=meta)
+
+        self._desenhar_manual()
+        self._desenhar_lista(self._resultados())
+
+    def _limpar_conteudo(self):
+        # Destroi os widgets ANTES de soltar as imagens
+        # (evita TclError: image "pyimageNNN" doesn't exist).
+        for w in self._conteudo:
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass
+
+        self._conteudo = []
+        self._fotos = []
+
+    def _largura_util(self):
+        self.win.update_idletasks()
+        return max(380, self.corpo.winfo_width() - 40)
+
+    def _ao_redimensionar(self, event=None):
+        if self._manual is None:
+            return
+
+        if abs(self._largura_util() - self._largura_desenhada) < 60:
+            return
+
+        if self._resize_job is not None:
+            self.win.after_cancel(self._resize_job)
+
+        self._resize_job = self.win.after(300, self._redesenhar)
+
+    def _redesenhar(self):
+        self._resize_job = None
+
+        if self._manual is not None:
+            topo = self.corpo._parent_canvas.yview()[0]
+            self._desenhar_manual()
+            self.corpo._parent_canvas.yview_moveto(topo)
+
+    def _add(self, widget, **pack):
+        widget.pack(**pack)
+        self._conteudo.append(widget)
+        return widget
+
+    def _desenhar_manual(self):
+        c = self.c
+        m = self._manual
+
+        self._limpar_conteudo()
+
+        largura = self._largura_util()
+        self._largura_desenhada = largura
+        quebra = largura - 70
+
+        # Titulo longo quebra linha em vez de passar por baixo do botao.
+        self.titulo.configure(wraplength=max(200, largura - 130))
+
+        if m.get("resumo"):
+            self._add(
+                ctk.CTkLabel(
+                    self.corpo, text=m["resumo"], text_color=c["dim"],
+                    font=_fonte(12), anchor="w", justify="left",
+                    wraplength=largura - 20,
+                ),
+                fill="x", padx=12, pady=(2, 6),
+            )
+
+        if m.get("quando"):
+            self._add(
+                ctk.CTkLabel(
+                    self.corpo, text=f"  Quando: {m['quando']}  ",
+                    fg_color=c.get("medium_bg", c["surface"]),
+                    text_color=c.get("medium_fg", c["text"]),
+                    corner_radius=6, font=_fonte(11, "bold"),
+                ),
+                anchor="w", padx=12, pady=(0, 8),
+            )
+
+        numero = 0
+
+        for etapa in m.get("etapas") or []:
+            if etapa.get("titulo"):
+                self._add(
+                    ctk.CTkLabel(
+                        self.corpo, text=etapa["titulo"],
+                        text_color=c["text"], font=_fonte(14, "bold"),
+                        anchor="w",
+                    ),
+                    fill="x", padx=12, pady=(16, 4),
+                )
+
+            for passo in etapa.get("passos") or []:
+                numero += 1
+                self._passo(numero, passo, quebra)
+
+        observacoes = m.get("observacoes") or []
+
+        if observacoes:
+            self._add(
+                ctk.CTkLabel(
+                    self.corpo, text="Observações", text_color=c["text"],
+                    font=_fonte(14, "bold"), anchor="w",
+                ),
+                fill="x", padx=12, pady=(16, 4),
+            )
+
+            for obs in observacoes:
+                self._add(
+                    ctk.CTkLabel(
+                        self.corpo, text=f"•  {obs}", text_color=c["text"],
+                        font=_fonte(12), anchor="w", justify="left",
+                        wraplength=quebra,
+                    ),
+                    fill="x", padx=16, pady=2,
+                )
+
+        self._add(ctk.CTkFrame(self.corpo, height=12, fg_color="transparent"), fill="x")
+
+        try:
+            self.corpo._parent_canvas.yview_moveto(0)
+        except Exception:
+            pass
+
+    def _passo(self, numero, passo, quebra):
+        c = self.c
+
+        linha = self._add(
+            ctk.CTkFrame(self.corpo, fg_color="transparent"),
+            fill="x", padx=8, pady=(6, 2),
+        )
+        linha.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            linha, text=str(numero), width=26, height=26,
+            corner_radius=13, fg_color=c["accent"],
+            text_color=c.get("on_accent", "#FFFFFF"),
+            font=_fonte(11, "bold"),
+        ).grid(row=0, column=0, sticky="nw", padx=(4, 10), pady=(1, 0))
+
+        ctk.CTkLabel(
+            linha, text=passo.get("texto", ""), text_color=c["text"],
+            font=_fonte(12), anchor="w", justify="left",
+            wraplength=quebra,
+        ).grid(row=0, column=1, sticky="ew")
+
+        linha_atual = 1
+
+        if passo.get("nota"):
+            ctk.CTkLabel(
+                linha, text=f"  {passo['nota']}  ",
+                fg_color=c["surface"], text_color=c["dim"],
+                corner_radius=6, font=_fonte(11, inclinada=True),
+                anchor="w", justify="left", wraplength=quebra - 10,
+            ).grid(row=linha_atual, column=1, sticky="w", pady=(4, 0))
+            linha_atual += 1
+
+        for nome in passo.get("imagens") or []:
+            foto = self._foto(nome, quebra)
+
+            if foto is None:
+                continue
+
+            moldura = tk.Frame(linha, bg=c["border"], bd=0)
+            tk.Label(moldura, image=foto, bd=0).pack(padx=1, pady=1)
+            moldura.grid(row=linha_atual, column=1, sticky="w", pady=(8, 4))
+            linha_atual += 1
+
+    def _foto(self, nome, largura_max):
+        arquivo = self.pasta / PASTA_IMAGENS / nome
+
+        try:
+            with Image.open(arquivo) as img:
+                img = img.convert("RGB")
+                escala = min(ESCALA_PRINT, largura_max / img.width)
+                tamanho = (
+                    max(1, int(img.width * escala)),
+                    max(1, int(img.height * escala)),
+                )
+                img = img.resize(tamanho, Image.Resampling.LANCZOS)
+                foto = ImageTk.PhotoImage(img, master=self.win)
+
+        except OSError:
+            logger.warning("Print nao encontrado: %s", arquivo)
+            return None
+
+        self._fotos.append(foto)
+        return foto
+
+    def _abrir_pdf(self):
+        pdf = self.pasta / "manual.pdf"
+
+        if not pdf.exists():
+            return
+
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(pdf))
+            else:
+                import subprocess
+                subprocess.Popen(["xdg-open", str(pdf)])
+        except Exception:
+            logger.exception("Erro ao abrir o PDF do manual.")
+
+
+def abrir_manual(comp, dados, pasta, consulta=""):
+    """Abre (ou traz para frente) a janela do manual."""
+    global _janela_aberta
+
+    janela = _janela_aberta
+
+    try:
+        existe = janela is not None and janela.win.winfo_exists()
+    except tk.TclError:
+        existe = False
+
+    if not existe:
+        janela = JanelaManual(comp, dados, pasta)
+        _janela_aberta = janela
+    else:
+        janela._definir_dados(dados)
+        janela._trazer_para_frente()
+
+    if consulta:
+        janela.definir_consulta(consulta)
+
+    return janela

@@ -41,8 +41,11 @@ class TrayController:
         on_exit,
         on_quick_capture=None,
         quick_capture_hotkey="",
+        on_manual=None,
     ):
         self.root = root
+
+        self._on_manual = on_manual
 
         self._on_quick_capture = on_quick_capture
         self._quick_capture_hotkey = quick_capture_hotkey
@@ -328,6 +331,15 @@ class TrayController:
                     self.dispatch(
                         self._on_home
                     ),
+            ),
+
+            pystray.MenuItem(
+                "Manual",
+                lambda icon, item:
+                    self.dispatch(
+                        self._on_manual
+                    ),
+                visible=self._on_manual is not None,
             ),
 
             pystray.Menu.SEPARATOR,
