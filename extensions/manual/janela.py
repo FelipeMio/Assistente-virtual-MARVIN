@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 import tkinter as tk
+from tkinter import messagebox
 
 import customtkinter as ctk
 from PIL import Image, ImageTk
@@ -12,7 +13,7 @@ from marvin.config import load_cfg
 from marvin.theme import get_modern_palette
 
 from .busca import buscar
-from .indice import PASTA_IMAGENS, registros_de_busca
+from .indice import PASTA_IMAGENS, carregar_manuais, registros_de_busca
 
 
 logger = logging.getLogger("marvin.extensions.manual")
@@ -66,6 +67,8 @@ class JanelaManual:
         self._busca_job = None
         self._resize_job = None
         self._largura_desenhada = 0
+        self._editor = None
+        self.fonte = _fonte
 
         self.win = ctk.CTkToplevel(comp.root)
         self.win.title("Manual - MARVIN")
@@ -109,6 +112,15 @@ class JanelaManual:
 
     def fechar(self):
         global _janela_aberta
+
+        if self._editor is not None and self._editor.existe():
+            if self._editor.alterado() and not messagebox.askyesno(
+                "Descartar alterações",
+                "A tarefa em edição tem alterações não salvas. Fechar mesmo assim?",
+                parent=self._editor.win,
+            ):
+                return
+            self._editor._fechar()
 
         self._limpar_conteudo()
 
@@ -196,13 +208,22 @@ class JanelaManual:
         )
         self.meta.grid(row=1, column=0, sticky="ew")
 
+        self.botao_editar = ctk.CTkButton(
+            topo, text="✎  Editar", width=92, height=32,
+            corner_radius=8, fg_color="transparent",
+            border_width=1, border_color=c["border"],
+            hover_color=c["hover"], text_color=c["text"],
+            font=_fonte(10, "bold"), command=self.editar,
+        )
+        self.botao_editar.grid(row=0, column=1, rowspan=2, sticky="e", padx=(8, 6))
+
         ctk.CTkButton(
             topo, text="PDF original", width=104, height=32,
             corner_radius=8, fg_color="transparent",
             border_width=1, border_color=c["border"],
             hover_color=c["hover"], text_color=c["dim"],
             font=_fonte(10, "bold"), command=self._abrir_pdf,
-        ).grid(row=0, column=1, rowspan=2, sticky="e")
+        ).grid(row=0, column=2, rowspan=2, sticky="e")
 
         self.corpo = ctk.CTkScrollableFrame(
             direita, fg_color="transparent", corner_radius=0,
@@ -409,7 +430,7 @@ class JanelaManual:
         quebra = largura - 70
 
         # Titulo longo quebra linha em vez de passar por baixo do botao.
-        self.titulo.configure(wraplength=max(200, largura - 130))
+        self.titulo.configure(wraplength=max(200, largura - 230))
 
         if m.get("resumo"):
             self._add(
@@ -541,6 +562,45 @@ class JanelaManual:
 
         self._fotos.append(foto)
         return foto
+
+    # ---------------------------------------------------------
+    # Edicao
+    # ---------------------------------------------------------
+
+    def editar(self):
+        if self._manual is None:
+            return
+
+        if self._editor is not None and self._editor.existe():
+            # Ja tem uma tarefa em edicao: so traz para frente.
+            self._editor._trazer_para_frente()
+            return
+
+        from .editor import EditorManual
+
+        self._editor = EditorManual(self, self._manual)
+
+    def recarregar(self, manual_id=None):
+        """Rele o manuais.json (depois de salvar) e mostra a tarefa."""
+        dados = carregar_manuais(self.pasta)
+
+        if not dados:
+            return
+
+        self._definir_dados(dados)
+
+        escolhido = next(
+            (r["manual"] for r in self.registros if r["id"] == manual_id),
+            None,
+        )
+
+        if escolhido is None and self.registros:
+            escolhido = self.registros[0]["manual"]
+
+        if escolhido is not None:
+            self.mostrar(escolhido)
+        else:
+            self._buscar()
 
     def _abrir_pdf(self):
         pdf = self.pasta / "manual.pdf"

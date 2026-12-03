@@ -50,6 +50,14 @@ extension_hiddenimports = [
     "marvin.theme",
     "marvin.ui.branding",
     "marvin.ui.window_position",
+    # extensao manual (janela e editor)
+    "json",
+    "unicodedata",
+    "tkinter.filedialog",
+    "tkinter.messagebox",
+    "PIL.Image",
+    "PIL.ImageGrab",
+    "PIL.ImageTk",
 ]
 
 

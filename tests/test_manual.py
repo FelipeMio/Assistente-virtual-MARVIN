@@ -193,3 +193,133 @@ def test_busca_sem_resultado():
 def test_trecho_mostra_a_linha_encontrada():
     _s, _p, trecho = busca.buscar(_secoes(), "retorno")[0]
     assert trecho == "Importar arquivo de retorno"
+
+
+# ---- edicao (lapis) ----
+
+edicao = None
+
+
+def _edicao():
+    # edicao.py usa import relativo: carrega como pacote.
+    import sys
+    import types
+
+    global edicao
+    if edicao is None:
+        pasta = Path(__file__).resolve().parents[1] / "extensions" / "manual"
+        pacote = types.ModuleType("manual_pkg_test")
+        pacote.__path__ = [str(pasta)]
+        sys.modules["manual_pkg_test"] = pacote
+        for nome in ("indice", "edicao"):
+            spec = importlib.util.spec_from_file_location(
+                f"manual_pkg_test.{nome}", pasta / f"{nome}.py"
+            )
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = mod
+            spec.loader.exec_module(mod)
+        edicao = sys.modules["manual_pkg_test.edicao"]
+    return edicao
+
+
+def test_limpar_manual_tira_vazios():
+    ed = _edicao()
+    m = ed.limpar_manual({
+        "id": "x", "titulo": "  Tarefa ", "quando": " ",
+        "etapas": [
+            {"titulo": "", "passos": [{"texto": " Faça ", "nota": ""}, {"texto": ""}]},
+            {"titulo": "", "passos": [{"texto": " "}]},
+            {"titulo": "", "passos": [{"texto": "", "imagens": ["a.png"]}]},
+        ],
+        "observacoes": ["", " Ok "],
+        "palavras": ["a", "A", " b "],
+    })
+
+    assert m["titulo"] == "Tarefa"
+    assert "quando" not in m
+    assert m["etapas"] == [
+        {"titulo": "", "passos": [{"texto": "Faça"}]},
+        {"titulo": "", "passos": [{"texto": "", "imagens": ["a.png"]}]},
+    ]
+    assert m["observacoes"] == ["Ok"]
+    assert m["palavras"] == ["a", "b"]
+
+
+def test_problemas_do_manual():
+    ed = _edicao()
+    assert ed.problemas_do_manual({"titulo": "", "etapas": []}) == [
+        "Dê um título para a tarefa.",
+        "A tarefa precisa de pelo menos um passo.",
+    ]
+
+
+def test_salvar_manual_substitui_e_faz_backup(tmp_path):
+    ed = _edicao()
+    _gravar(tmp_path, MANUAIS)
+
+    editado = json.loads(json.dumps(MANUAIS["manuais"][0]))
+    editado["titulo"] = "Baixas (Alfa) novo"
+
+    ed.salvar_manual(tmp_path, editado)
+
+    dados = json.loads((tmp_path / "manuais.json").read_text(encoding="utf-8"))
+    assert dados["manuais"][0]["titulo"] == "Baixas (Alfa) novo"
+    assert len(dados["manuais"]) == 3          # mantem ate o invalido
+    assert dados["fonte"] == "manual.pdf"
+
+    backups = list((tmp_path / "backups").glob("manuais-*.json"))
+    assert len(backups) == 1
+    antigo = json.loads(backups[0].read_text(encoding="utf-8"))
+    assert antigo["manuais"][0]["titulo"] == "Baixas (Alfa)"
+
+
+def test_salvar_manual_novo_vai_para_o_fim(tmp_path):
+    ed = _edicao()
+    _gravar(tmp_path, MANUAIS)
+
+    ed.salvar_manual(tmp_path, {
+        "id": "nova", "titulo": "Nova",
+        "etapas": [{"passos": [{"texto": "Passo"}]}],
+    })
+
+    dados = indice.carregar_manuais(tmp_path)
+    assert dados["manuais"][-1]["id"] == "nova"
+
+
+def test_salvar_manual_invalido_nao_grava(tmp_path):
+    import pytest
+
+    ed = _edicao()
+    _gravar(tmp_path, MANUAIS)
+    antes = (tmp_path / "manuais.json").read_bytes()
+
+    with pytest.raises(ValueError):
+        ed.salvar_manual(tmp_path, {"id": "x", "titulo": "", "etapas": []})
+
+    assert (tmp_path / "manuais.json").read_bytes() == antes
+    assert not (tmp_path / "backups").exists()
+
+
+def test_backups_limitados(tmp_path):
+    from datetime import datetime, timedelta
+
+    ed = _edicao()
+    _gravar(tmp_path, MANUAIS)
+    base = datetime(2026, 1, 1)
+
+    for i in range(ed.MAX_BACKUPS + 5):
+        ed.fazer_backup(tmp_path, agora=base + timedelta(minutes=i))
+
+    assert len(list((tmp_path / "backups").glob("*.json"))) == ed.MAX_BACKUPS
+
+
+def test_salvar_imagem_nome_unico(tmp_path):
+    from PIL import Image
+
+    ed = _edicao()
+    a = ed.salvar_imagem(tmp_path, Image.new("RGB", (3000, 100)))
+    b = ed.salvar_imagem(tmp_path, Image.new("RGB", (10, 10)))
+
+    assert a != b
+    with Image.open(tmp_path / "imagens" / a) as img:
+        assert img.width == ed.LARGURA_MAX_PRINT
