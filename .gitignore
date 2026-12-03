@@ -23,3 +23,9 @@ _local/
 .idea/
 Thumbs.db
 desktop.ini
+
+# Conteudo do manual e exclusivo da empresa: nunca versionar
+*.pdf
+manuais.json
+extensions/manual/imagens/
+extensions/manual/paginas/
