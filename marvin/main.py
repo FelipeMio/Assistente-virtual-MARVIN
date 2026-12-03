@@ -1276,6 +1276,34 @@ class MarvinCompanion:
         )
 
 
+    def set_reading(self, ativo):
+        """
+        MARVIN lendo enquanto o manual esta aberto
+        (chamado pela extensao "manual").
+        """
+        self._reading = bool(ativo)
+
+        if not self._reading:
+            if self.state == "reading":
+                self.state = "idle"
+            return
+
+        if self._reminder_queue:
+            return
+
+        if self.state in ("idle", "yawn"):
+            self.state = "reading"
+
+        # No modo compacto o gato some; abre para mostrar a leitura.
+        if self._compact_mode:
+            try:
+                self._compact.expand_for_reminder()
+            except Exception:
+                logger.exception(
+                    "Erro ao sair do modo compacto."
+                )
+
+
     def _open_manual(self):
         """
         Abre a busca no manual (extensao "manual").
@@ -1798,6 +1826,16 @@ class MarvinCompanion:
 
         self.t += 0.05
 
+        # Manual aberto: quando nao tem mais nada acontecendo
+        # (fala, lembrete, aviso), volta a ficar lendo.
+        # Fica antes do modo compacto, que so entra no "idle".
+        if (
+            getattr(self, "_reading", False)
+            and self.state == "idle"
+            and not self._reminder_queue
+        ):
+            self.state = "reading"
+
         if (
             self._compact_enabled
             and not self._compact_mode
@@ -1908,6 +1946,17 @@ class MarvinCompanion:
 
 
         elif (
+            self.state == "reading"
+            and self._sprite_renderer.has_reading
+        ):
+            top_y = (
+                self._sprite_renderer
+                .draw_reading(
+                    self.t
+                )
+            )
+
+        elif (
             self.state == "happy"
             and self._sprite_renderer.has_happy
         ):
@@ -1939,7 +1988,7 @@ class MarvinCompanion:
 
         elif (
             self.state
-            in ("idle", "talking")
+            in ("idle", "talking", "reading")
             and self._sprite_renderer.has_idle
         ):
             top_y = (

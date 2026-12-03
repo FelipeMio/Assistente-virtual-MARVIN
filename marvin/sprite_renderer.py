@@ -66,6 +66,7 @@ class SpriteRenderer:
         self.happy_frame = None
         self.compact_frames = []
         self.yawn_frames = []
+        self.reading_frames = []
 
         now = time.monotonic()
 
@@ -173,6 +174,14 @@ class SpriteRenderer:
             or []
         )
 
+        self.reading_frames = list(
+            assets.get(
+                "reading",
+                [],
+            )
+            or []
+        )
+
         self._alert_frame_index = 0
         self._compact_frame_index = 0
 
@@ -188,6 +197,13 @@ class SpriteRenderer:
     def has_yawn(self):
         return bool(
             self.yawn_frames
+        )
+
+
+    @property
+    def has_reading(self):
+        return bool(
+            self.reading_frames
         )
 
 
@@ -446,6 +462,23 @@ class SpriteRenderer:
                 t,
             ),
             False,
+        )
+
+
+    # ========================================================
+    # READING (manual aberto)
+    # ========================================================
+
+    def draw_reading(
+        self,
+        t,
+    ):
+        if not self.reading_frames:
+            return None
+
+        return self._draw_normal_frame(
+            self.reading_frames[0],
+            t,
         )
 
 

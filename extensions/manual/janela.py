@@ -81,6 +81,9 @@ class JanelaManual:
         self.win.bind("<Escape>", lambda e: self.fechar())
         self.win.protocol("WM_DELETE_WINDOW", self.fechar)
 
+        # MARVIN fica "lendo" enquanto o manual esta aberto.
+        self._marvin_lendo(True)
+
         self.win.after(150, self._trazer_para_frente)
 
     def _definir_dados(self, dados):
@@ -130,6 +133,19 @@ class JanelaManual:
             pass
 
         _janela_aberta = None
+
+        self._marvin_lendo(False)
+
+    def _marvin_lendo(self, ativo):
+        definir = getattr(self.comp, "set_reading", None)
+
+        if not callable(definir):
+            return
+
+        try:
+            definir(ativo)
+        except Exception:
+            logger.exception("Erro ao mudar a animacao do MARVIN.")
 
     # ---------------------------------------------------------
     # Layout

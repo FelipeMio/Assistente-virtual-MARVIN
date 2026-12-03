@@ -208,6 +208,20 @@ class SpriteLoader:
         )
 
 
+    def load_reading_frames(self):
+        # Usado enquanto o manual esta aberto.
+        return self.load_frames(
+            "reading",
+            (
+                "01.png",
+            ),
+            label="reading",
+            missing_label=(
+                "Sprite reading"
+            ),
+        )
+
+
     def load_yawn_frames(self):
         return self.load_frames(
             "yawn",
@@ -477,4 +491,7 @@ class SpriteLoader:
 
             "yawn":
                 self.load_yawn_frames(),
+
+            "reading":
+                self.load_reading_frames(),
         }
