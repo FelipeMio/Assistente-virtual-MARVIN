@@ -659,6 +659,28 @@ def db_obter_linha(tid):
         return cursor.fetchone()
 
 
+def db_hora_original(tid):
+    """
+    Horario original da tarefa (antes de qualquer
+    adiamento), ou None se ela nao existe mais.
+    """
+    with _db_lock:
+        cursor.execute(
+            "SELECT hora, hora_base FROM tarefas "
+            "WHERE id=? AND ativo=1",
+            (tid,),
+        )
+
+        row = cursor.fetchone()
+
+    if not row:
+        return None
+
+    hora, hora_base = row
+
+    return str(hora_base or hora)[:5]
+
+
 def db_adiar(tid, nova_data, nova_hora):
     with _db_lock:
         cursor.execute(

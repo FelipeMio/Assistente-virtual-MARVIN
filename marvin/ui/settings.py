@@ -8,6 +8,17 @@ from pathlib import Path
 from tkinter import messagebox
 
 from PIL import Image, ImageTk
+import warnings
+
+# A previa usa PhotoImage de proposito: CTkImage amplia
+# a imagem pela escala do Windows e borra o pixel art,
+# e o MARVIN na tela nao e ampliado. Assim a previa
+# mostra o tamanho real. Silencia so esse aviso.
+warnings.filterwarnings(
+    "ignore",
+    message="CTkLabel Warning: Given image is not CTkImage",
+    category=UserWarning,
+)
 
 from ..config import save_cfg
 from ..hotkey import atalho_de_evento
@@ -414,10 +425,9 @@ class SettingsWindow:
         ):
             return
 
-        self._size_preview_photo = None
+        self._soltar_imagem_previa()
 
         self.size_preview_image_label.configure(
-            image=None,
             text=(
                 "Mova um dos controles de tamanho "
                 "para visualizar."
@@ -427,6 +437,31 @@ class SettingsWindow:
         self.size_preview_title.configure(
             text="Prévia — ajuste um tamanho"
         )
+
+
+    def _soltar_imagem_previa(self):
+        """
+        Tira a imagem do rotulo da previa ANTES de soltar a
+        referencia a ela.
+
+        configure(image=None) do customtkinter nao limpa o
+        rotulo interno; se a PhotoImage for apagada antes,
+        o Tk tenta desenhar uma imagem que nao existe mais
+        (TclError: image "pyimageNNN" doesn't exist).
+        """
+        label = self.size_preview_image_label
+
+        try:
+            label._label.configure(image="")
+        except Exception:
+            pass
+
+        try:
+            label.configure(image=None)
+        except Exception:
+            pass
+
+        self._size_preview_photo = None
 
 
     def _update_size_preview(
@@ -686,10 +721,9 @@ class SettingsWindow:
 
         except Exception as exc:
 
-            self._size_preview_photo = None
+            self._soltar_imagem_previa()
 
             self.size_preview_image_label.configure(
-                image=None,
                 text="Não foi possível carregar a prévia."
             )
 

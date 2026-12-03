@@ -113,12 +113,13 @@ class QuickCaptureWindow:
         )
         rotulo.pack(side="left", padx=(8, 0))
 
-        ctk.CTkLabel(
+        self._dica = ctk.CTkLabel(
             topo,
             text="Enter cria  ·  Esc fecha",
             text_color=c["dim"],
             font=_fonte(9),
-        ).pack(side="right", padx=16)
+        )
+        self._dica.pack(side="right", padx=16)
 
         for widget in (topo, rotulo):
             widget.bind("<ButtonPress-1>", self._drag_start)
@@ -127,7 +128,6 @@ class QuickCaptureWindow:
         corpo = ctk.CTkFrame(shell, fg_color="transparent")
         corpo.pack(fill="both", expand=True, padx=16, pady=(4, 16))
         self._corpo = corpo
-        self._dica = topo.winfo_children()[-1]
 
         # Campo principal
         self.entry = ctk.CTkEntry(

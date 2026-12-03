@@ -7,7 +7,7 @@ import customtkinter as ctk
 from .branding import round_window
 
 from ..config import load_cfg
-from ..database import db_adiar
+from ..database import db_adiar, db_hora_original
 from ..theme import get_modern_palette
 from .window_position import position_near
 
@@ -31,7 +31,7 @@ def _position_near_marvin(
 class SnoozeWindow:
 
     WIDTH = 270
-    HEIGHT = 380
+    HEIGHT = 430
 
     CUSTOM_WIDTH = 300
     CUSTOM_HEIGHT = 320
@@ -41,6 +41,7 @@ class SnoozeWindow:
         ("15 minutos", 15),
         ("30 minutos", 30),
         ("1 hora", 60),
+        ("2 horas", 120),
     ]
 
     def __init__(
@@ -344,7 +345,14 @@ class SnoozeWindow:
             uniform="snooze"
         )
 
-        for i, (label, minutos) in enumerate(self.OPTS):
+        opcoes = list(self.OPTS)
+
+        amanha = self._opcao_amanha()
+
+        if amanha:
+            opcoes.append(amanha)
+
+        for i, (label, minutos) in enumerate(opcoes):
 
             row = i // 2
             column = i % 2
@@ -364,8 +372,11 @@ class SnoozeWindow:
                     size=10,
                     weight="bold",
                 ),
-                command=lambda m=minutos:
-                    self._snooze(m),
+                command=(
+                    self._snooze_amanha
+                    if minutos == "amanha"
+                    else (lambda m=minutos: self._snooze(m))
+                ),
             )
 
             button.grid(
@@ -1178,9 +1189,85 @@ class SnoozeWindow:
         )
 
 
+    def _hora_original(self):
+        """Horario original da tarefa, sem adiamentos."""
+        if not self.task:
+            return None
+
+        try:
+            hora = db_hora_original(self.task[0])
+        except Exception:
+            hora = None
+
+        hora = hora or str(self.task[4])[:5]
+
+        try:
+            return (
+                datetime.datetime
+                .strptime(hora, "%H:%M")
+                .time()
+            )
+
+        except (TypeError, ValueError):
+            return None
+
+
+    def _pula_hoje(self):
+        """
+        Recorrente que nao e diaria: o proximo lembrete
+        pode nao ser amanha (ex.: sexta em "Seg a Sex").
+        """
+        return (
+            bool(self.task)
+            and self.task[5] not in ("Nunca", "Todo dia")
+        )
+
+
+    def _opcao_amanha(self):
+        hora = self._hora_original()
+
+        if hora is None:
+            return None
+
+        if self._pula_hoje():
+            return ("Pular hoje", "amanha")
+
+        return (
+            f"Amanhã, {hora.strftime('%H:%M')}",
+            "amanha",
+        )
+
+
+    def _snooze_amanha(self):
+        hora = self._hora_original()
+
+        if hora is None:
+            self._close()
+            return
+
+        amanha = (
+            datetime.date.today()
+            + datetime.timedelta(days=1)
+        )
+
+        mensagem = None
+
+        if self._pula_hoje():
+            mensagem = (
+                "Ok, hoje não lembro mais. "
+                "Volto na próxima vez."
+            )
+
+        self._snooze_at(
+            datetime.datetime.combine(amanha, hora),
+            mensagem=mensagem,
+        )
+
+
     def _snooze_at(
         self,
         new_dt,
+        mensagem=None,
     ):
         """
         Aplica um datetime absoluto de adiamento.
@@ -1214,7 +1301,10 @@ class SnoozeWindow:
             .date()
         )
 
-        if new_dt.date() == hoje:
+        if mensagem:
+            pass
+
+        elif new_dt.date() == hoje:
             mensagem = (
                 "Adiado para "
                 f"{new_dt.strftime('%H:%M')}."

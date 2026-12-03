@@ -337,3 +337,16 @@ def test_edicao_aceita_campos_de_lembrete(database):
     with pytest.raises(ValueError):
         database.db_alterar(tid, "id", 99)
 
+
+def test_hora_original_ignora_adiamento(database):
+    database.db_criar("Lanche", "", "2026-11-13", "10:00", "Todo dia")
+    tid = _id_por_texto(database, "Lanche")
+
+    database.db_adiar(tid, "2026-11-13", "10:15")
+
+    assert database.db_hora_original(tid) == "10:00"
+
+
+def test_hora_original_de_tarefa_inexistente(database):
+    assert database.db_hora_original(999999) is None
+
