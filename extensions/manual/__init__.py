@@ -11,8 +11,11 @@ O conteudo NAO fica no projeto. Fica em
 (veja ferramentas/gerar_manual.py e o formato em indice.py).
 """
 
+import datetime
 import logging
 from pathlib import Path
+
+from . import rotina
 
 from .indice import carregar_manuais, manuais_do_arquivo
 
@@ -23,6 +26,10 @@ PASTA_MANUAL = Path.home() / ".marvin" / "manual"
 
 # Quanto tempo depois de iniciar o MARVIN a janela e montada (escondida).
 PRE_CARREGAR_MS = 8000
+
+# Rotina do dia: primeira verificacao e intervalo entre verificacoes.
+ROTINA_INICIO_MS = 20 * 1000
+ROTINA_INTERVALO_MS = 5 * 60 * 1000
 
 
 def iniciar_extensao(comp):
@@ -100,9 +107,100 @@ def iniciar_extensao(comp):
     except Exception:
         pass
 
+    _ligar_checklist(comp, abrir, dados)
+
     logger.info(
         "Manual carregado: %s tarefas.",
         len(dados["manuais"]),
     )
 
     return None
+
+
+# ------------------------------------------------------------------
+# Rotina do dia (checklist + manual)
+# ------------------------------------------------------------------
+
+def _ligar_checklist(comp, abrir, dados):
+    try:
+        from marvin import checklist
+    except Exception:
+        logger.info("Checklist indisponivel: rotina do manual desligada.")
+        return
+
+    def atuais():
+        return carregar_manuais(PASTA_MANUAL) or dados
+
+    checklist.registrar_manual(
+        listar=lambda: [(m["id"], m["titulo"]) for m in atuais()["manuais"]],
+        abrir=lambda manual_id: abrir(manual_id=manual_id),
+        rotina=lambda: rotina.ler_rotina(atuais()),
+    )
+
+    def ocupado():
+        try:
+            return bool(getattr(comp, "_reminder_queue", None)) or (
+                getattr(comp, "state", "") == "alert"
+            )
+        except Exception:
+            return False
+
+    def verificar():
+        proxima = ROTINA_INTERVALO_MS
+
+        try:
+            if ocupado():
+                proxima = 60 * 1000
+                return
+
+            agora = datetime.datetime.now()
+            hoje = agora.date().isoformat()
+            estado = rotina.ler_estado(PASTA_MANUAL)
+            itens = checklist.listar_hoje()
+            dados_atuais = atuais()
+            textos = [i["texto"] for i in rotina.ler_rotina(dados_atuais)]
+
+            acao = rotina.decidir(
+                agora, estado, itens,
+                rotina.hora_do_lembrete(dados_atuais), textos,
+            )
+
+            if acao == "abrir":
+                estado["aberto_em"] = hoje
+                rotina.salvar_estado(PASTA_MANUAL, estado)
+
+                comp._show_marvin()
+                checklist.abrir_checklist(comp.root)
+                comp.say(
+                    ("Bom dia! " if agora.hour < 12 else "")
+                    + "Abri a rotina de hoje no checklist.",
+                    "talking",
+                    5000,
+                )
+
+            elif acao == "lembrar":
+                estado["lembrado_em"] = hoje
+                rotina.salvar_estado(PASTA_MANUAL, estado)
+
+                comp._show_marvin()
+                comp.say(
+                    rotina.frase_do_lembrete(
+                        rotina.pendentes_da_rotina(itens, textos)
+                    ),
+                    "talking",
+                    10000,
+                )
+
+        except Exception:
+            logger.exception("Erro na rotina do dia.")
+
+        finally:
+            try:
+                comp.root.after(proxima, verificar)
+            except Exception:
+                pass
+
+    try:
+        comp.root.after(ROTINA_INICIO_MS, verificar)
+    except Exception:
+        pass

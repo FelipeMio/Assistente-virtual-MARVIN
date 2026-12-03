@@ -49,6 +49,33 @@ DIAS = {
 }
 
 
+# Ligacao opcional com o manual (extensao "manual"). Sem ela o
+# checklist funciona como antes, so sem o botao "Como fazer".
+_manual = {
+    "listar": None,   # () -> [(id, titulo)]
+    "abrir": None,    # (manual_id) -> None
+    "rotina": None,   # () -> [{"texto", "frequencia", "manual"}]
+}
+
+
+def registrar_manual(listar=None, abrir=None, rotina=None):
+    _manual["listar"] = listar
+    _manual["abrir"] = abrir
+    _manual["rotina"] = rotina
+
+
+def _chamar_manual(nome, *args, **kwargs):
+    funcao = _manual.get(nome)
+
+    if not callable(funcao):
+        return None
+
+    try:
+        return funcao(*args, **kwargs)
+    except Exception:
+        return None
+
+
 def conectar():
     con = sqlite3.connect(str(DB_F))
     con.row_factory = sqlite3.Row
@@ -80,13 +107,26 @@ def migrar():
             """
         )
 
+        colunas = {
+            row[1]
+            for row in con.execute(
+                "PRAGMA table_info(checklist_itens)"
+            )
+        }
+
+        if "manual_id" not in colunas:
+            con.execute(
+                "ALTER TABLE checklist_itens "
+                "ADD COLUMN manual_id TEXT"
+            )
+
         con.commit()
 
 
 migrar()
 
 
-def criar_item(texto, frequencia):
+def criar_item(texto, frequencia, manual_id=None):
     texto = texto.strip()
 
     if not texto:
@@ -104,13 +144,14 @@ def criar_item(texto, frequencia):
         con.execute(
             """
             INSERT INTO checklist_itens
-            (texto, frequencia, ordem)
-            VALUES (?, ?, ?)
+            (texto, frequencia, ordem, manual_id)
+            VALUES (?, ?, ?, ?)
             """,
             (
                 texto,
                 frequencia,
                 ordem,
+                manual_id or None,
             ),
         )
 
@@ -166,6 +207,7 @@ def listar_hoje():
                 i.id,
                 i.texto,
                 i.frequencia,
+                i.manual_id,
                 COALESCE(e.concluido, 0) AS concluido
 
             FROM checklist_itens i
@@ -199,6 +241,7 @@ def listar_hoje():
                 "id": row["id"],
                 "texto": row["texto"],
                 "frequencia": frequencia,
+                "manual_id": row["manual_id"],
                 "concluido": bool(
                     row["concluido"]
                 ),
@@ -206,6 +249,47 @@ def listar_hoje():
         )
 
     return resultado
+
+
+def textos_ativos():
+    with conectar() as con:
+        return {
+            row[0].strip().lower()
+            for row in con.execute(
+                "SELECT texto FROM checklist_itens WHERE ativo=1"
+            )
+        }
+
+
+def rotina_faltando(rotina):
+    """Itens da rotina do manual que ainda nao estao no checklist."""
+    existentes = textos_ativos()
+
+    return [
+        item
+        for item in rotina or []
+        if str(item.get("texto", "")).strip()
+        and str(item["texto"]).strip().lower() not in existentes
+    ]
+
+
+def importar_rotina(rotina):
+    """Adiciona (na ordem) os itens da rotina que faltam. Retorna quantos."""
+    novos = rotina_faltando(rotina)
+
+    for item in novos:
+        frequencia = item.get("frequencia") or "Seg a Sex"
+
+        if frequencia not in DIAS:
+            frequencia = "Seg a Sex"
+
+        criar_item(
+            str(item["texto"]),
+            frequencia,
+            item.get("manual"),
+        )
+
+    return len(novos)
 
 
 # ============================================================
@@ -349,12 +433,17 @@ class _JanelaBase:
 
 class NovoItemWindow(_JanelaBase):
 
+    SEM_TAREFA = "(nenhuma)"
+
     def __init__(
         self,
         parent,
         callback,
     ):
-        super().__init__(parent, "Checklist", 360, 330)
+        self._tarefas = _chamar_manual("listar") or []
+        altura = 410 if self._tarefas else 330
+
+        super().__init__(parent, "Checklist", 360, altura)
 
         self.callback = callback
 
@@ -405,6 +494,34 @@ class NovoItemWindow(_JanelaBase):
             dropdown_font=_fonte(11),
         ).pack(fill="x", pady=(4, 0))
 
+        self.tarefa = tk.StringVar(value=self.SEM_TAREFA)
+
+        if self._tarefas:
+            ctk.CTkFrame(
+                self.body, height=14, fg_color="transparent",
+            ).pack(fill="x")
+            self._rotulo("COMO FAZER (tarefa do manual, opcional)")
+
+            ctk.CTkComboBox(
+                self.body,
+                variable=self.tarefa,
+                values=[self.SEM_TAREFA] + [t for _i, t in self._tarefas],
+                state="readonly",
+                height=36,
+                corner_radius=8,
+                fg_color=self.c["card"],
+                border_width=1,
+                border_color=self.c["border"],
+                button_color=self.c["card"],
+                button_hover_color=self.c["hover"],
+                dropdown_fg_color=self.c["card"],
+                dropdown_hover_color=self.c["hover"],
+                dropdown_text_color=self.c["text"],
+                text_color=self.c["text"],
+                font=_fonte(11),
+                dropdown_font=_fonte(11),
+            ).pack(fill="x", pady=(4, 0))
+
         rodape = ctk.CTkFrame(self.body, fg_color="transparent")
         rodape.pack(side="bottom", fill="x")
         rodape.grid_columnconfigure((0, 1), weight=1, uniform="b")
@@ -445,9 +562,16 @@ class NovoItemWindow(_JanelaBase):
             self.entry.configure(border_color=self.c["red"])
             return
 
+        titulo = self.tarefa.get()
+        manual_id = next(
+            (i for i, t in self._tarefas if t == titulo),
+            None,
+        )
+
         criar_item(
             texto,
             self.freq.get(),
+            manual_id,
         )
 
         self.fechar()
@@ -457,7 +581,7 @@ class NovoItemWindow(_JanelaBase):
 class ChecklistWindow(_JanelaBase):
 
     def __init__(self, parent):
-        super().__init__(parent, "Checklist", 470, 600)
+        super().__init__(parent, "Checklist", 540, 600)
 
         topo = ctk.CTkFrame(self.body, fg_color="transparent")
         topo.pack(fill="x")
@@ -472,6 +596,10 @@ class ChecklistWindow(_JanelaBase):
         self._botao_primario(
             topo, "+ Adicionar", self.novo, width=100, height=30,
         ).pack(side="right")
+
+        self.btn_rotina = self._botao_secundario(
+            topo, "Importar rotina", self.importar, width=118, height=30,
+        )
 
         hoje = datetime.date.today()
 
@@ -545,6 +673,44 @@ class ChecklistWindow(_JanelaBase):
             self.win,
             parent,
         )
+
+    def importar(self):
+        rotina = _chamar_manual("rotina") or []
+        faltando = rotina_faltando(rotina)
+
+        if not faltando:
+            self.refresh()
+            return
+
+        ok = messagebox.askyesno(
+            "Importar rotina",
+            "Adicionar ao checklist a ordem das demandas do manual?\n\n"
+            + "\n".join(f"• {i['texto']}" for i in faltando),
+            parent=self.win,
+        )
+
+        if not ok:
+            return
+
+        importar_rotina(rotina)
+        self.refresh()
+
+    def _mostrar_botao_rotina(self):
+        try:
+            faltando = rotina_faltando(_chamar_manual("rotina") or [])
+        except Exception:
+            faltando = []
+
+        if faltando:
+            self.btn_rotina.configure(
+                text=f"Importar rotina ({len(faltando)})"
+            )
+            self.btn_rotina.pack(side="right", padx=(0, 8))
+        else:
+            self.btn_rotina.pack_forget()
+
+    def como_fazer(self, item):
+        _chamar_manual("abrir", item["manual_id"])
 
     def novo(self):
         NovoItemWindow(
@@ -644,6 +810,22 @@ class ChecklistWindow(_JanelaBase):
         excluir.pack(side="right", padx=(0, 8))
         hover_text(excluir, self.c["dim"], self.c["red"])
 
+        if item.get("manual_id") and callable(_manual.get("abrir")):
+            ctk.CTkButton(
+                card,
+                text="Como fazer",
+                width=74,
+                height=24,
+                corner_radius=6,
+                fg_color="transparent",
+                hover_color=self.c["hover"],
+                border_width=1,
+                border_color=self.c["accent"],
+                text_color=self.c["accent"],
+                font=_fonte(9, "bold"),
+                command=lambda i=item: self.como_fazer(i),
+            ).pack(side="right", padx=(0, 2))
+
         ctk.CTkLabel(
             card,
             text=f"  {item['frequencia']}  ",
@@ -725,6 +907,7 @@ class ChecklistWindow(_JanelaBase):
                 self.linha(item)
 
         self.atualizar_progresso(itens)
+        self._mostrar_botao_rotina()
 
 
 def abrir_checklist(parent):
