@@ -42,10 +42,12 @@ class TrayController:
         on_quick_capture=None,
         quick_capture_hotkey="",
         on_manual=None,
+        on_checklist=None,
     ):
         self.root = root
 
         self._on_manual = on_manual
+        self._on_checklist = on_checklist
 
         self._on_quick_capture = on_quick_capture
         self._quick_capture_hotkey = quick_capture_hotkey
@@ -326,13 +328,13 @@ class TrayController:
             ),
 
             pystray.MenuItem(
-                "Central do MARVIN",
+                "Checklist",
                 lambda icon, item:
                     self.dispatch(
-                        self._on_home
+                        self._on_checklist
                     ),
+                visible=self._on_checklist is not None,
             ),
-
             pystray.MenuItem(
                 "Manual",
                 lambda icon, item:
@@ -341,6 +343,14 @@ class TrayController:
                     ),
                 visible=self._on_manual is not None,
             ),
+            pystray.MenuItem(
+                "Central do MARVIN",
+                lambda icon, item:
+                    self.dispatch(
+                        self._on_home
+                    ),
+            ),
+
 
             pystray.Menu.SEPARATOR,
 

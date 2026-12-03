@@ -658,6 +658,92 @@ class InteractionPanel:
         return button
 
 
+    def _grade_de_botoes(
+        self,
+        parent,
+        acoes,
+    ):
+        """Botoes em duas colunas (o ultimo ocupa a linha se sobrar)."""
+        grade = ctk.CTkFrame(
+            parent,
+            fg_color="transparent",
+        )
+        grade.pack(
+            fill="x",
+            padx=14,
+            pady=3,
+        )
+        grade.grid_columnconfigure(
+            (0, 1),
+            weight=1,
+            uniform="acoes",
+        )
+
+        for i, (texto, comando) in enumerate(acoes):
+            linha, coluna = divmod(i, 2)
+            sozinho = (
+                i == len(acoes) - 1
+                and coluna == 0
+            )
+
+            ctk.CTkButton(
+                grade,
+                text=texto,
+                width=1,
+                height=32,
+                corner_radius=7,
+                fg_color="transparent",
+                hover_color=self.colors["hover"],
+                border_width=1,
+                border_color=self.colors["border"],
+                text_color=self.colors["text"],
+                font=ctk.CTkFont(
+                    family="Segoe UI",
+                    size=10,
+                    weight="bold",
+                ),
+                command=comando,
+            ).grid(
+                row=linha,
+                column=coluna,
+                columnspan=2 if sozinho else 1,
+                sticky="ew",
+                padx=(
+                    (0, 0) if sozinho
+                    else (0, 3) if coluna == 0
+                    else (3, 0)
+                ),
+                pady=3,
+            )
+
+    def _avisos_novos(self):
+        manager = getattr(self.comp, "notifications", None)
+
+        try:
+            return int(manager.quantidade_nao_lidas())
+        except Exception:
+            return 0
+
+    def _rotulo_checklist(self):
+        try:
+            from ..checklist import listar_hoje
+
+            itens = listar_hoje()
+        except Exception:
+            return "Checklist"
+
+        if not itens:
+            return "Checklist"
+
+        feitos = sum(1 for i in itens if i["concluido"])
+        return f"Checklist  {feitos}/{len(itens)}"
+
+    def _abrir_checklist(self):
+        from ..checklist import abrir_checklist
+
+        abrir_checklist(self.root)
+
+
     # ========================================================
     # MODO NORMAL
     # ========================================================
@@ -836,211 +922,115 @@ class InteractionPanel:
 
 
         # ====================================================
-        # CENTRAL
+        # ACOES (enxuto: o resto fica em "Mais...")
+        #   + Nova tarefa
+        #   Tarefas  | Checklist
+        #   Manual   | Modo compacto
+        #   Central MARVIN            (resumo, avisos, extensoes)
         # ====================================================
 
         self._button(
             parent,
-
-            "Central do MARVIN",
-
+            "+ Nova tarefa",
             lambda: [
-                self._close(),
-                self.comp._open_home()
-            ],
-        )
-
-
-        # ====================================================
-        # MANUAL (so quando a extensao estiver configurada)
-        # ====================================================
-
-        if callable(
-            getattr(self.comp, "abrir_manual", None)
-        ):
-            self._button(
-                parent,
-
-                "Manual",
-
-                lambda: [
-                    self._close(),
-                    self.comp._open_manual()
-                ],
-            )
-
-
-        # ====================================================
-        # TAREFAS + NOVA TAREFA
-        # ====================================================
-
-        task_actions = ctk.CTkFrame(
-            parent,
-            fg_color="transparent",
-        )
-
-        task_actions.pack(
-            fill="x",
-            padx=14,
-            pady=3,
-        )
-
-        task_actions.grid_columnconfigure(
-            0,
-            weight=1,
-            uniform="task_actions",
-        )
-
-        task_actions.grid_columnconfigure(
-            1,
-            weight=1,
-            uniform="task_actions",
-        )
-
-
-        ctk.CTkButton(
-            task_actions,
-
-            text="Ver tarefas",
-
-            width=1,
-            height=32,
-
-            corner_radius=7,
-
-            fg_color="transparent",
-
-            hover_color=self.colors[
-                "hover"
-            ],
-
-            border_width=1,
-
-            border_color=self.colors[
-                "border"
-            ],
-
-            text_color=self.colors[
-                "text"
-            ],
-
-            font=ctk.CTkFont(
-                family="Segoe UI",
-                size=9,
-                weight="bold",
-            ),
-
-            command=lambda: [
-                self._close(),
-                self._task_factory(
-                    self.root,
-                    self.comp
-                )
-            ],
-
-        ).grid(
-            row=0,
-            column=0,
-            sticky="ew",
-            padx=(0, 3),
-        )
-
-
-        ctk.CTkButton(
-            task_actions,
-
-            text="+ Nova tarefa",
-
-            width=1,
-            height=32,
-
-            corner_radius=7,
-
-            fg_color=self.colors[
-                "accent"
-            ],
-
-            hover_color=self.colors[
-                "accent_hover"
-            ],
-
-            text_color="#FFFFFF",
-
-            font=ctk.CTkFont(
-                family="Segoe UI",
-                size=9,
-                weight="bold",
-            ),
-
-            command=lambda: [
                 self._close(),
                 self._new_task_factory(
                     self.root,
                     self.comp
                 )
             ],
-
-        ).grid(
-            row=0,
-            column=1,
-            sticky="ew",
-            padx=(3, 0),
+            accent=True,
         )
 
+        acoes = [
+            (
+                "Tarefas",
+                lambda: [
+                    self._close(),
+                    self._task_factory(
+                        self.root,
+                        self.comp
+                    )
+                ],
+            ),
+            (
+                self._rotulo_checklist(),
+                lambda: [
+                    self._close(),
+                    self._abrir_checklist(),
+                ],
+            ),
+        ]
 
-        # ====================================================
-        # MODO COMPACTO
-        # ====================================================
+        if callable(
+            getattr(self.comp, "abrir_manual", None)
+        ):
+            acoes.append(
+                (
+                    "Manual",
+                    lambda: [
+                        self._close(),
+                        self.comp._open_manual()
+                    ],
+                )
+            )
 
-        self._button(
-            parent,
-
-            self.comp._np_label(),
-
-            lambda: [
-                self._close(),
-                self.comp._toggle_np()
-            ],
+        # Rapido: corpo inteiro <-> so a cabeca.
+        acoes.append(
+            (
+                self.comp._np_label(),
+                lambda: [
+                    self._close(),
+                    self.comp._toggle_np()
+                ],
+            )
         )
 
-
-        # ====================================================
-        # AGORA NAO
-        # ====================================================
-
-        agora_nao = ctk.CTkButton(
+        self._grade_de_botoes(
             parent,
+            acoes,
+        )
 
-            text="Agora não",
+        # O que e menos usado fica na Central. Botao com borda e
+        # dizendo o que tem la (e quantos avisos novos), para
+        # dar vontade de abrir.
+        novos = self._avisos_novos()
 
-            height=27,
-
-            corner_radius=6,
-
+        mais = ctk.CTkButton(
+            parent,
+            text="Central MARVIN",
+            height=32,
+            corner_radius=7,
             fg_color="transparent",
-
-            hover_color=self.colors[
-                "hover"
-            ],
-
-            text_color=self.colors[
-                "dim"
-            ],
-
+            hover_color=self.colors["hover"],
+            border_width=1,
+            border_color=(
+                self.colors["accent"] if novos else self.colors["border"]
+            ),
+            text_color=(
+                self.colors["accent"] if novos else self.colors["text"]
+            ),
             font=ctk.CTkFont(
                 family="Segoe UI",
-                size=9,
+                size=10,
+                weight="bold",
             ),
-
-            command=self._close,
+            command=lambda: [
+                self._close(),
+                self.comp._open_home()
+            ],
         )
-
-
-        agora_nao.pack(
+        mais.pack(
             fill="x",
             padx=14,
-            pady=(4, 11),
+            pady=(3, 0),
         )
+
+        ctk.CTkFrame(
+            parent,
+            height=8,
+            fg_color="transparent",
+        ).pack(fill="x")
 
 
 

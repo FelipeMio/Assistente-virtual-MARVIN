@@ -1052,6 +1052,7 @@ class MarvinCompanion:
             on_new_task=self._tray_new_task,
             on_home=self._open_home,
             on_manual=self._open_manual,
+            on_checklist=self._tray_checklist,
             on_toggle_compact=self._toggle_np,
             compact_enabled=lambda:
                 self._compact_enabled,

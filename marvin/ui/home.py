@@ -18,7 +18,7 @@ from .notifications_history import abrir_notificacoes
 class HomeWindow:
 
     WIDTH = 360
-    HEIGHT = 545
+    HEIGHT = 625
 
     def __init__(
         self,
@@ -909,7 +909,48 @@ class HomeWindow:
             expand=True,
         )
 
+        # Modo compacto saiu do painel de clique: fica aqui
+        # (e na bandeja).
+        ctk.CTkButton(
+            footer,
+            text=self._rotulo_compacto(),
+            width=130,
+            height=36,
+            corner_radius=8,
+            fg_color="transparent",
+            hover_color=self.colors["button_hover"],
+            border_width=1,
+            border_color=self.colors["border"],
+            text_color=self.colors["text"],
+            font=ctk.CTkFont(
+                family="Segoe UI",
+                size=10,
+                weight="bold",
+            ),
+            command=self._alternar_compacto,
+        ).pack(
+            side="left",
+            padx=(8, 0),
+        )
 
+
+
+
+    def _rotulo_compacto(self):
+        rotulo = getattr(self.comp, "_np_label", None)
+
+        try:
+            return rotulo() if callable(rotulo) else "Modo compacto"
+        except Exception:
+            return "Modo compacto"
+
+    def _alternar_compacto(self):
+        alternar = getattr(self.comp, "_toggle_np", None)
+
+        self.close()
+
+        if callable(alternar):
+            alternar()
 
 
     # ========================================================
@@ -1216,4 +1257,4 @@ def abrir_home(
 
     companion._home_window = janela
 
-    return janela
+    return janela
