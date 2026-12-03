@@ -295,6 +295,22 @@ class SpriteRenderer:
         if not self.idle_frames:
             return None
 
+        return self._draw_normal_frame(
+            self._frame_piscando(
+                self.idle_frames
+            ),
+            t,
+        )
+
+
+    def _frame_piscando(
+        self,
+        frames,
+    ):
+        """
+        frames[0] olho aberto, frames[1] olho fechado.
+        Pisca de tempos em tempos (mesmo ritmo do idle).
+        """
         now = time.monotonic()
 
         if (
@@ -316,24 +332,11 @@ class SpriteRenderer:
 
         if (
             now < self._blink_until
-            and len(
-                self.idle_frames
-            ) >= 2
+            and len(frames) >= 2
         ):
-            frame = (
-                self.idle_frames[1]
-            )
+            return frames[1]
 
-        else:
-            frame = (
-                self.idle_frames[0]
-            )
-
-
-        return self._draw_normal_frame(
-            frame,
-            t,
-        )
+        return frames[0]
 
 
     # ========================================================
@@ -477,7 +480,9 @@ class SpriteRenderer:
             return None
 
         return self._draw_normal_frame(
-            self.reading_frames[0],
+            self._frame_piscando(
+                self.reading_frames
+            ),
             t,
         )
 

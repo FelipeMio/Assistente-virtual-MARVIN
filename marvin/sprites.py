@@ -214,6 +214,7 @@ class SpriteLoader:
             "reading",
             (
                 "01.png",
+                "02.png",
             ),
             label="reading",
             missing_label=(
