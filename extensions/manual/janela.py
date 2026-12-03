@@ -20,6 +20,11 @@ logger = logging.getLogger("marvin.extensions.manual")
 
 _janela_aberta = None
 
+# Prints ja redimensionados: reabrir uma tarefa nao decodifica
+# e reduz a imagem de novo. Chave: (arquivo, data, largura).
+_cache_prints = {}
+MAX_CACHE_PRINTS = 160
+
 # Os prints sao recortados em alta resolucao (2,5x o PDF).
 # Na tela ficam ~1,4x o tamanho do PDF: nitidos e sem
 # ocupar mais espaco que o necessario.
@@ -53,42 +58,57 @@ class JanelaManual:
     ALTURA = 760
     LARGURA_LISTA = 330
 
-    def __init__(self, comp, dados, pasta):
+    def __init__(self, comp, dados, pasta, visivel=True):
         self.comp = comp
         self.pasta = pasta
         self.c = _cores()
 
-        self._definir_dados(dados)
-
         self._manual = None
-        self._cartoes = []
+        self._cartoes = {}
+        self._visiveis = []
+        self._selecionado = None
         self._fotos = []
         self._conteudo = []
         self._busca_job = None
         self._resize_job = None
         self._largura_desenhada = 0
         self._editor = None
+        self._aberta = False
         self.fonte = _fonte
 
         self.win = ctk.CTkToplevel(comp.root)
+
+        if not visivel:
+            # Pre-carregamento: monta tudo sem aparecer na tela.
+            self.win.withdraw()
+
         self.win.title("Manual - MARVIN")
         self.win.configure(fg_color=self.c["bg"])
         self.win.minsize(780, 480)
 
         self._centralizar()
         self._montar()
+        self._definir_dados(dados)
 
         self.win.bind("<Escape>", lambda e: self.fechar())
         self.win.protocol("WM_DELETE_WINDOW", self.fechar)
 
-        # MARVIN fica "lendo" enquanto o manual esta aberto.
-        self._marvin_lendo(True)
-
-        self.win.after(150, self._trazer_para_frente)
+        if visivel:
+            self.mostrar_janela()
 
     def _definir_dados(self, dados):
+        """Troca os manuais e remonta os cartoes da lista (uma vez)."""
         self.dados = dados
         self.registros = registros_de_busca(dados)
+
+        self._construir_cartoes()
+
+        atual = self._manual["id"] if self._manual else None
+        self._manual = None
+        self._buscar()
+
+        if atual:
+            self.mostrar_id(atual)
 
     # ---------------------------------------------------------
     # Janela
@@ -99,6 +119,7 @@ class JanelaManual:
         sh = self.win.winfo_screenheight()
         w = min(self.LARGURA, sw - 80)
         h = min(self.ALTURA, sh - 120)
+        self._largura_janela = w
         x = max(0, (sw - w) // 2)
         y = max(0, (sh - h) // 2 - 20)
         self.win.geometry(f"{w}x{h}+{x}+{y}")
@@ -113,9 +134,24 @@ class JanelaManual:
         except tk.TclError:
             pass
 
-    def fechar(self):
-        global _janela_aberta
+    def mostrar_janela(self):
+        if not self._aberta:
+            self._aberta = True
+            # MARVIN fica "lendo" enquanto o manual esta aberto.
+            self._marvin_lendo(True)
 
+        self.win.after(10, self._trazer_para_frente)
+
+    def esta_aberta(self):
+        try:
+            return self._aberta and bool(self.win.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def fechar(self):
+        """
+        Esconde a janela (nao destroi): abrir de novo e imediato.
+        """
         if self._editor is not None and self._editor.existe():
             if self._editor.alterado() and not messagebox.askyesno(
                 "Descartar alterações",
@@ -125,6 +161,18 @@ class JanelaManual:
                 return
             self._editor._fechar()
 
+        try:
+            self.win.withdraw()
+        except tk.TclError:
+            pass
+
+        if self._aberta:
+            self._aberta = False
+            self._marvin_lendo(False)
+
+    def destruir(self):
+        global _janela_aberta
+
         self._limpar_conteudo()
 
         try:
@@ -132,9 +180,12 @@ class JanelaManual:
         except tk.TclError:
             pass
 
-        _janela_aberta = None
+        if _janela_aberta is self:
+            _janela_aberta = None
 
-        self._marvin_lendo(False)
+        if self._aberta:
+            self._aberta = False
+            self._marvin_lendo(False)
 
     def _marvin_lendo(self, ativo):
         definir = getattr(self.comp, "set_reading", None)
@@ -253,7 +304,13 @@ class JanelaManual:
             "<Configure>", self._ao_redimensionar, add="+",
         )
 
-        self._buscar()
+        self._vazio = ctk.CTkLabel(
+            self.lista,
+            text="Nada encontrado.\nTente outras palavras, como o nome "
+                 "do cliente ou da tarefa.",
+            text_color=c["dim"], font=_fonte(11), justify="left",
+            wraplength=self.LARGURA_LISTA - 50,
+        )
 
     # ---------------------------------------------------------
     # Busca
@@ -311,38 +368,55 @@ class JanelaManual:
         if resultados:
             self.mostrar(resultados[0][0]["manual"])
 
-    def _desenhar_lista(self, resultados):
-        for cartao in self._cartoes:
+    def _construir_cartoes(self):
+        """Um cartao por tarefa, criado uma vez e so reorganizado na busca."""
+        for cartao, _trecho, _m in self._cartoes.values():
             cartao.destroy()
-        self._cartoes = []
+
+        self._cartoes = {}
+        self._visiveis = []
+        self._selecionado = None
+
+        for registro in self.registros:
+            self._cartoes[registro["id"]] = self._cartao(registro["manual"])
+
+    def _desenhar_lista(self, resultados):
+        for cartao in self._visiveis:
+            cartao.pack_forget()
+        self._visiveis = []
+        self._vazio.pack_forget()
 
         if not resultados:
-            vazio = ctk.CTkLabel(
-                self.lista,
-                text="Nada encontrado.\nTente outras palavras, como o nome "
-                     "do cliente ou da tarefa.",
-                text_color=self.c["dim"], font=_fonte(11), justify="left",
-                wraplength=self.LARGURA_LISTA - 50,
-            )
-            vazio.pack(anchor="w", padx=10, pady=12)
-            self._cartoes.append(vazio)
+            self._vazio.pack(anchor="w", padx=10, pady=12)
             return
 
         for registro, _pontos, trecho in resultados:
-            self._cartoes.append(self._cartao(registro, trecho))
+            item = self._cartoes.get(registro["id"])
 
-    def _cartao(self, registro, trecho):
+            if item is None:
+                continue
+
+            cartao, rotulo, manual = item
+            texto = trecho or manual.get("resumo", "")
+
+            if rotulo.cget("text") != texto:
+                rotulo.configure(text=texto)
+
+            cartao.pack(fill="x", padx=4, pady=3)
+            self._visiveis.append(cartao)
+
+        try:
+            self.lista._parent_canvas.yview_moveto(0)
+        except Exception:
+            pass
+
+    def _cartao(self, manual):
         c = self.c
-        manual = registro["manual"]
-        selecionado = self._manual is not None and manual["id"] == self._manual["id"]
 
         cartao = ctk.CTkFrame(
-            self.lista, corner_radius=9,
-            fg_color=c["hover"] if selecionado else "transparent",
-            border_width=1,
-            border_color=c["accent"] if selecionado else c["border"],
+            self.lista, corner_radius=9, fg_color="transparent",
+            border_width=1, border_color=c["border"],
         )
-        cartao.pack(fill="x", padx=4, pady=3)
 
         widgets = [
             ctk.CTkLabel(
@@ -356,16 +430,12 @@ class JanelaManual:
             ),
         ]
 
-        texto = trecho or manual.get("resumo", "")
-
-        if texto:
-            widgets.append(
-                ctk.CTkLabel(
-                    cartao, text=texto, text_color=c["dim"],
-                    font=_fonte(10), anchor="w", justify="left",
-                    wraplength=self.LARGURA_LISTA - 60,
-                )
-            )
+        trecho = ctk.CTkLabel(
+            cartao, text=manual.get("resumo", ""), text_color=c["dim"],
+            font=_fonte(10), anchor="w", justify="left",
+            wraplength=self.LARGURA_LISTA - 60,
+        )
+        widgets.append(trecho)
 
         for i, w in enumerate(widgets):
             w.pack(fill="x", padx=12,
@@ -375,7 +445,20 @@ class JanelaManual:
             w.bind("<Button-1>", lambda e, m=manual: self.mostrar(m))
             w.configure(cursor="hand2")
 
-        return cartao
+        return cartao, trecho, manual
+
+    def _marcar_selecionado(self, manual_id):
+        c = self.c
+
+        anterior = self._cartoes.get(self._selecionado)
+        if anterior is not None:
+            anterior[0].configure(fg_color="transparent", border_color=c["border"])
+
+        atual = self._cartoes.get(manual_id)
+        if atual is not None:
+            atual[0].configure(fg_color=c["hover"], border_color=c["accent"])
+
+        self._selecionado = manual_id
 
     # ---------------------------------------------------------
     # Manual da tarefa
@@ -392,7 +475,7 @@ class JanelaManual:
         self.meta.configure(text=meta)
 
         self._desenhar_manual()
-        self._desenhar_lista(self._resultados())
+        self._marcar_selecionado(manual["id"])
 
     def _limpar_conteudo(self):
         # Destroi os widgets ANTES de soltar as imagens
@@ -406,9 +489,24 @@ class JanelaManual:
         self._conteudo = []
         self._fotos = []
 
+    def _escala(self):
+        # Com zoom do Windows (125%, 150%...) o winfo_width vem em
+        # pixels reais, mas wraplength do CTk e em unidades logicas.
+        try:
+            return max(0.5, float(ctk.ScalingTracker.get_widget_scaling(self.win)))
+        except Exception:
+            return 1.0
+
     def _largura_util(self):
-        self.win.update_idletasks()
-        return max(380, self.corpo.winfo_width() - 40)
+        largura = self.corpo.winfo_width()
+
+        if largura > 1:
+            largura = largura / self._escala()
+        else:
+            # Ainda nao desenhada (ou escondida): estima pela geometria.
+            largura = self._largura_janela - self.LARGURA_LISTA - 60
+
+        return max(380, int(largura) - 40)
 
     def _ao_redimensionar(self, event=None):
         if self._manual is None:
@@ -562,15 +660,24 @@ class JanelaManual:
         arquivo = self.pasta / PASTA_IMAGENS / nome
 
         try:
-            with Image.open(arquivo) as img:
-                img = img.convert("RGB")
-                escala = min(ESCALA_PRINT, largura_max / img.width)
-                tamanho = (
-                    max(1, int(img.width * escala)),
-                    max(1, int(img.height * escala)),
-                )
-                img = img.resize(tamanho, Image.Resampling.LANCZOS)
-                foto = ImageTk.PhotoImage(img, master=self.win)
+            chave = (str(arquivo), arquivo.stat().st_mtime, int(largura_max))
+            img = _cache_prints.get(chave)
+
+            if img is None:
+                with Image.open(arquivo) as original:
+                    original = original.convert("RGB")
+                    escala = min(ESCALA_PRINT, largura_max / original.width)
+                    tamanho = (
+                        max(1, int(original.width * escala)),
+                        max(1, int(original.height * escala)),
+                    )
+                    img = original.resize(tamanho, Image.Resampling.LANCZOS)
+
+                if len(_cache_prints) >= MAX_CACHE_PRINTS:
+                    _cache_prints.pop(next(iter(_cache_prints)))
+                _cache_prints[chave] = img
+
+            foto = ImageTk.PhotoImage(img, master=self.win)
 
         except OSError:
             logger.warning("Print nao encontrado: %s", arquivo)
@@ -640,23 +747,50 @@ class JanelaManual:
             logger.exception("Erro ao abrir o PDF do manual.")
 
 
+def _janela_atual():
+    janela = _janela_aberta
+
+    try:
+        if janela is not None and janela.win.winfo_exists():
+            return janela
+    except tk.TclError:
+        pass
+
+    return None
+
+
+def preparar_manual(comp, dados, pasta):
+    """
+    Monta a janela escondida (chamado um pouco depois do MARVIN
+    abrir), para o primeiro clique em "Manual" ja ser rapido.
+    """
+    global _janela_aberta
+
+    if _janela_atual() is None:
+        _janela_aberta = JanelaManual(comp, dados, pasta, visivel=False)
+
+    return _janela_aberta
+
+
 def abrir_manual(comp, dados, pasta, consulta="", manual_id=None):
     """Abre (ou traz para frente) a janela do manual."""
     global _janela_aberta
 
-    janela = _janela_aberta
+    janela = _janela_atual()
 
-    try:
-        existe = janela is not None and janela.win.winfo_exists()
-    except tk.TclError:
-        existe = False
+    if janela is not None and janela.c != _cores():
+        # Tema mudou desde que a janela foi montada: monta de novo.
+        janela.destruir()
+        janela = None
 
-    if not existe:
+    if janela is None:
         janela = JanelaManual(comp, dados, pasta)
         _janela_aberta = janela
     else:
-        janela._definir_dados(dados)
-        janela._trazer_para_frente()
+        if dados != janela.dados:
+            # manuais.json mudou (editado fora): atualiza a lista.
+            janela._definir_dados(dados)
+        janela.mostrar_janela()
 
     if manual_id and janela.mostrar_id(manual_id):
         return janela

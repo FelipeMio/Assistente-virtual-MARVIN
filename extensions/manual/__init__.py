@@ -21,6 +21,9 @@ logger = logging.getLogger("marvin.extensions.manual")
 
 PASTA_MANUAL = Path.home() / ".marvin" / "manual"
 
+# Quanto tempo depois de iniciar o MARVIN a janela e montada (escondida).
+PRE_CARREGAR_MS = 8000
+
 
 def iniciar_extensao(comp):
     dados = carregar_manuais(PASTA_MANUAL)
@@ -51,7 +54,7 @@ def iniciar_extensao(comp):
         j = janela._janela_aberta
 
         try:
-            return j is not None and bool(j.win.winfo_exists())
+            return j is not None and j.esta_aberta()
         except Exception:
             return False
 
@@ -77,6 +80,23 @@ def iniciar_extensao(comp):
         comp.abrir_manual = abrir
         comp.manual_para_arquivos = guias_para_arquivos
         comp.manual_esta_aberto = esta_aberto
+    except Exception:
+        pass
+
+    def preparar():
+        # Monta a janela escondida com o MARVIN ja aberto e
+        # parado: o primeiro clique em "Manual" fica rapido.
+        try:
+            from .janela import preparar_manual
+
+            preparar_manual(
+                comp, carregar_manuais(PASTA_MANUAL) or dados, PASTA_MANUAL,
+            )
+        except Exception:
+            logger.exception("Erro ao pre-carregar o manual.")
+
+    try:
+        comp.root.after(PRE_CARREGAR_MS, preparar)
     except Exception:
         pass
 
