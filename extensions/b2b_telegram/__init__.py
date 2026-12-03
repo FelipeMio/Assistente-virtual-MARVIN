@@ -31,6 +31,9 @@ CONFIG_FILE = (
 # A notificacao permanece no historico.
 ALERT_TTL_SECONDS = 24 * 60 * 60
 
+# No maximo quantos botoes "Como fazer" por aviso.
+MAX_GUIAS = 3
+
 
 def _carregar_config():
     if not CONFIG_FILE.exists():
@@ -282,12 +285,50 @@ def iniciar_extensao(comp):
         )
 
 
+    def guias_do_manual(textos):
+        """
+        Botoes "Como fazer" para os arquivos citados nas mensagens.
+
+        Quem sabe qual tarefa explica cada arquivo e a extensao
+        "manual" (padroes no manuais.json local). Sem ela, ou se
+        nenhum arquivo for reconhecido, o aviso fica como antes.
+        """
+        buscar = getattr(comp, "manual_para_arquivos", None)
+        abrir = getattr(comp, "abrir_manual", None)
+
+        if not callable(buscar) or not callable(abrir):
+            return []
+
+        nomes = []
+
+        for texto in textos:
+            for item in extrair_arquivos(texto):
+                nomes.append(item["arquivo"])
+
+        if not nomes:
+            return []
+
+        try:
+            guias = buscar(nomes)
+        except Exception:
+            logger.exception("Erro ao procurar o arquivo no manual.")
+            return []
+
+        return [
+            (
+                guia["titulo"],
+                lambda manual_id=guia["id"]: abrir(manual_id=manual_id),
+            )
+            for guia in guias[:MAX_GUIAS]
+        ]
+
     def mostrar_aviso(
         mensagem,
         notification_ids=None,
         expira_em=None,
         restantes=0,
         quantidade=1,
+        textos=(),
     ):
         if expira_em is None:
             expira_em = (
@@ -349,6 +390,7 @@ def iniciar_extensao(comp):
                 mensagem,
                 entendi,
                 restantes=restantes,
+                guias=guias_do_manual(textos),
             )
         )
 
@@ -410,13 +452,14 @@ def iniciar_extensao(comp):
                     mensagem,
                     notification_id,
                     expira_em,
-                    _texto,
+                    texto,
                 ) = validos[0]
 
                 mostrar_aviso(
                     mensagem,
                     [notification_id],
                     expira_em,
+                    textos=[texto],
                 )
 
             elif validos:
@@ -447,6 +490,7 @@ def iniciar_extensao(comp):
                     [nid for _m, nid, *_ in validos],
                     max(item[2] for item in validos),
                     quantidade=len(validos),
+                    textos=[t for *_r, t in validos],
                 )
 
 

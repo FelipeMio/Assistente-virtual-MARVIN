@@ -14,7 +14,7 @@ O conteudo NAO fica no projeto. Fica em
 import logging
 from pathlib import Path
 
-from .indice import carregar_manuais
+from .indice import carregar_manuais, manuais_do_arquivo
 
 
 logger = logging.getLogger("marvin.extensions.manual")
@@ -32,7 +32,7 @@ def iniciar_extensao(comp):
         )
         return None
 
-    def abrir(consulta=""):
+    def abrir(consulta="", manual_id=None):
         # Rele os manuais: uma edicao no manuais.json
         # ja aparece na proxima vez que abrir.
         atual = carregar_manuais(PASTA_MANUAL) or dados
@@ -40,16 +40,43 @@ def iniciar_extensao(comp):
         try:
             from .janela import abrir_manual
 
-            abrir_manual(comp, atual, PASTA_MANUAL, consulta)
+            abrir_manual(comp, atual, PASTA_MANUAL, consulta, manual_id)
 
         except Exception:
             logger.exception("Erro ao abrir o manual.")
+
+    def esta_aberto():
+        from . import janela
+
+        j = janela._janela_aberta
+
+        try:
+            return j is not None and bool(j.win.winfo_exists())
+        except Exception:
+            return False
+
+    def guias_para_arquivos(nomes):
+        """
+        [{"id", "titulo"}] dos manuais que explicam os arquivos
+        (usado pelo aviso do B2B para mostrar "Como fazer").
+        """
+        atual = carregar_manuais(PASTA_MANUAL) or dados
+        guias = []
+
+        for nome in nomes or []:
+            for manual in manuais_do_arquivo(atual, nome):
+                if all(g["id"] != manual["id"] for g in guias):
+                    guias.append({"id": manual["id"], "titulo": manual["titulo"]})
+
+        return guias
 
     comp.register_action("Manual", abrir)
 
     # Usado pelo painel do MARVIN e pela bandeja.
     try:
         comp.abrir_manual = abrir
+        comp.manual_para_arquivos = guias_para_arquivos
+        comp.manual_esta_aberto = esta_aberto
     except Exception:
         pass
 

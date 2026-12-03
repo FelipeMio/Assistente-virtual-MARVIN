@@ -29,9 +29,13 @@ class B2BAlertWindow:
         mensagem,
         on_entendi,
         restantes=0,
+        guias=(),
     ):
         self.comp = comp
         self.on_entendi = on_entendi
+
+        # [(titulo_da_tarefa, abrir_no_manual)]
+        self.guias = list(guias or [])
 
         tema = load_cfg().get("tema", "escuro")
         self.c = get_modern_palette(tema, "interaction")
@@ -127,6 +131,21 @@ class B2BAlertWindow:
         # mesmo quando a mensagem e muito longa.
         rodape = ctk.CTkFrame(shell, fg_color="transparent")
         rodape.pack(side="bottom", fill="x", padx=18, pady=(10, 16))
+
+        for titulo, abrir in self.guias:
+            ctk.CTkButton(
+                rodape,
+                text=self._rotulo_guia(titulo),
+                height=34,
+                corner_radius=8,
+                fg_color="transparent",
+                border_width=1,
+                border_color=self.c["accent"],
+                hover_color=self.c["orange_bg"],
+                text_color=self.c["accent"],
+                font=_fonte(11, "bold"),
+                command=lambda f=abrir: self._como_fazer(f),
+            ).pack(fill="x", pady=(0, 8))
 
         ctk.CTkButton(
             rodape,
@@ -254,6 +273,43 @@ class B2BAlertWindow:
     # ========================================================
     # ACOES
     # ========================================================
+
+    def _rotulo_guia(self, titulo):
+        if len(self.guias) == 1:
+            texto = f"Como fazer  ·  {titulo}"
+        else:
+            texto = f"Como fazer: {titulo}"
+
+        return texto if len(texto) <= 48 else texto[:45] + "..."
+
+    def _como_fazer(self, abrir):
+        # O aviso continua aberto (falta o "Entendi"), mas deixa
+        # de ficar por cima de tudo para nao cobrir o manual.
+        # Volta a ficar por cima quando o manual fechar.
+        try:
+            self.win.attributes("-topmost", False)
+        except Exception:
+            pass
+
+        try:
+            abrir()
+        except Exception:
+            pass
+
+        self.win.after(1000, self._voltar_para_frente)
+
+    def _voltar_para_frente(self):
+        aberto = getattr(self.comp, "manual_esta_aberto", None)
+
+        try:
+            if callable(aberto) and aberto():
+                self.win.after(1000, self._voltar_para_frente)
+                return
+
+            self.win.attributes("-topmost", True)
+            self.win.lift()
+        except Exception:
+            pass
 
     def _entendi(self):
         try:

@@ -18,7 +18,9 @@ manuais.json:
             {"texto": "...", "imagens": ["p02_002.png"], "nota": "..."}
         ]}
       ],
-      "observacoes": ["..."], "palavras": ["..."]
+      "observacoes": ["..."], "palavras": ["..."],
+      "arquivos": ["*_retorno_*.csv"]   (opcional: arquivos do B2B
+                                         que pedem esta tarefa)
     }
   ]
 }
@@ -29,7 +31,9 @@ Modulo puro: sem Tk e sem PyMuPDF.
 """
 
 import collections
+import fnmatch
 import json
+import re
 from pathlib import Path
 
 
@@ -109,6 +113,36 @@ def registros_de_busca(dados):
         })
 
     return registros
+
+
+def padroes_de_arquivo(manual):
+    """Padroes (estilo *.csv) de arquivos que pedem esta tarefa."""
+    return [
+        str(p).strip()
+        for p in manual.get("arquivos") or []
+        if str(p).strip()
+    ]
+
+
+def manuais_do_arquivo(dados, nome_arquivo):
+    """
+    Manuais cujo padrao combina com o nome do arquivo
+    (sem diferenciar maiusculas; ignora a pasta).
+    """
+    nome = re.split(r"[\\/]", str(nome_arquivo or "").strip())[-1].lower()
+
+    if not nome:
+        return []
+
+    achados = []
+
+    for manual in (dados or {}).get("manuais") or []:
+        for padrao in padroes_de_arquivo(manual):
+            if fnmatch.fnmatchcase(nome, padrao.lower()):
+                achados.append(manual)
+                break
+
+    return achados
 
 
 # ------------------------------------------------------------------

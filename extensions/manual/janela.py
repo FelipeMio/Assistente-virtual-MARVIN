@@ -589,18 +589,24 @@ class JanelaManual:
 
         self._definir_dados(dados)
 
+        if not self.mostrar_id(manual_id):
+            if self.registros:
+                self.mostrar(self.registros[0]["manual"])
+            else:
+                self._buscar()
+
+    def mostrar_id(self, manual_id):
+        """Mostra a tarefa pelo id. Retorna False se nao existir."""
         escolhido = next(
             (r["manual"] for r in self.registros if r["id"] == manual_id),
             None,
         )
 
-        if escolhido is None and self.registros:
-            escolhido = self.registros[0]["manual"]
+        if escolhido is None:
+            return False
 
-        if escolhido is not None:
-            self.mostrar(escolhido)
-        else:
-            self._buscar()
+        self.mostrar(escolhido)
+        return True
 
     def _abrir_pdf(self):
         pdf = self.pasta / "manual.pdf"
@@ -618,7 +624,7 @@ class JanelaManual:
             logger.exception("Erro ao abrir o PDF do manual.")
 
 
-def abrir_manual(comp, dados, pasta, consulta=""):
+def abrir_manual(comp, dados, pasta, consulta="", manual_id=None):
     """Abre (ou traz para frente) a janela do manual."""
     global _janela_aberta
 
@@ -635,6 +641,9 @@ def abrir_manual(comp, dados, pasta, consulta=""):
     else:
         janela._definir_dados(dados)
         janela._trazer_para_frente()
+
+    if manual_id and janela.mostrar_id(manual_id):
+        return janela
 
     if consulta:
         janela.definir_consulta(consulta)

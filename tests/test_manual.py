@@ -323,3 +323,35 @@ def test_salvar_imagem_nome_unico(tmp_path):
     assert a != b
     with Image.open(tmp_path / "imagens" / a) as img:
         assert img.width == ed.LARGURA_MAX_PRINT
+
+
+# ---- arquivos do B2B -> "Como fazer" ----
+
+def _dados_com_arquivos():
+    return {"manuais": [
+        {"id": "retorno", "titulo": "Retorno", "arquivos": ["*_retorno_*_out.csv"]},
+        {"id": "relatorio", "titulo": "Relatorio", "arquivos": ["RELATORIO.xlsx", "RELATORIO_*.xlsx"]},
+        {"id": "sem", "titulo": "Sem arquivos"},
+    ]}
+
+
+def test_manuais_do_arquivo_por_padrao():
+    d = _dados_com_arquivos()
+    ids = lambda nome: [m["id"] for m in indice.manuais_do_arquivo(d, nome)]
+
+    assert ids("20261203_123_retorno_1618_out.csv") == ["retorno"]
+    assert ids("relatorio.XLSX") == ["relatorio"]
+    assert ids("RELATORIO_EXTRA.xlsx") == ["relatorio"]
+    assert ids(r"PASTA\\sub/RELATORIO.xlsx") == ["relatorio"]
+    assert ids("RELATORIO.csv") == []
+    assert ids("") == []
+
+
+def test_limpar_manual_guarda_padroes_de_arquivo():
+    ed = _edicao()
+    base = {"titulo": "T", "etapas": [{"passos": [{"texto": "p"}]}]}
+
+    m = ed.limpar_manual(dict(base, arquivos=[" a*.csv ", "", "a*.csv"]))
+    assert m["arquivos"] == ["a*.csv"]
+
+    assert "arquivos" not in ed.limpar_manual(dict(base, arquivos=[" "]))

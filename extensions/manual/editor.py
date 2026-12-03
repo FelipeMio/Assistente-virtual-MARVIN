@@ -263,6 +263,18 @@ class EditorManual:
             "Outros nomes que alguém usaria para procurar esta tarefa",
         )
 
+        self._rotulo(corpo, "ARQUIVOS DO B2B QUE PEDEM ESTA TAREFA (opcional, separados por vírgula)")
+        w["arquivos"] = self._entrada(
+            corpo, ", ".join(m.get("arquivos") or []),
+            "Ex.: *_retorno_*.csv, RELATORIO.xlsx   (* = qualquer coisa)",
+        )
+        ctk.CTkLabel(
+            corpo,
+            text="Quando chegar pelo Telegram um arquivo com esse nome, "
+                 "o aviso mostra o botão \"Como fazer\" desta tarefa.",
+            text_color=c["dim"], font=self._fonte(10), anchor="w",
+        ).pack(fill="x", padx=16, pady=(2, 0))
+
         ctk.CTkFrame(corpo, height=18, fg_color="transparent").pack()
 
         def rolar():
@@ -439,6 +451,9 @@ class EditorManual:
         ]
         m["palavras"] = [
             p.strip() for p in w["palavras"].get().split(",") if p.strip()
+        ]
+        m["arquivos"] = [
+            p.strip() for p in w["arquivos"].get().split(",") if p.strip()
         ]
 
         return m

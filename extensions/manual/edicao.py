@@ -75,6 +75,16 @@ def limpar_manual(manual):
             palavras.append(p)
     m["palavras"] = palavras
 
+    arquivos = []
+    for p in m.get("arquivos") or []:
+        p = _texto(p)
+        if p and p not in arquivos:
+            arquivos.append(p)
+    if arquivos:
+        m["arquivos"] = arquivos
+    else:
+        m.pop("arquivos", None)
+
     return m
 
 
