@@ -383,3 +383,32 @@ def test_query_nao_entra_na_busca():
     ]}]}
 
     assert "SELECT" not in indice.texto_do_manual(manual)
+
+
+# ---- grifo das palavras pesquisadas ----
+
+def _grifos(texto, consulta):
+    termos = busca.termos_da_consulta(consulta)
+    return [texto[a:b] for a, b in busca.trechos_para_grifar(texto, termos)]
+
+
+def test_grifo_sem_acento_e_maiuscula():
+    texto = "Abra a Gestão e confira a GESTAO do Cslog."
+    assert _grifos(texto, "gestao") == ["Gestão", "GESTAO"]
+
+
+def test_grifo_prefixo_e_plural():
+    texto = "Faça as baixas. Depois confira a baixa do dia."
+    assert _grifos(texto, "baixa") == ["baixas", "baixa"]
+
+
+def test_grifo_ignora_palavras_vazias_e_busca_vazia():
+    texto = "Acesse o Navicat e rode a query."
+    assert _grifos(texto, "como faço no navicat") == ["Navicat"]
+    assert _grifos(texto, "") == []
+
+
+def test_grifo_posicoes_batem_com_texto_original():
+    texto = "Ação: ‘Id_ Gestão’, então rodar."
+    for a, b in busca.trechos_para_grifar(texto, ["gestao"]):
+        assert texto[a:b] == "Gestão"

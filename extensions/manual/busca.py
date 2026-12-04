@@ -30,6 +30,35 @@ def normalizar(texto):
     return re.sub(r"[^a-z0-9]+", " ", texto.lower()).strip()
 
 
+def _normalizar_letra(c):
+    base = "".join(
+        x for x in unicodedata.normalize("NFKD", c)
+        if not unicodedata.combining(x)
+    ).lower()
+    return base if len(base) == 1 else c.lower()
+
+
+def trechos_para_grifar(texto, termos):
+    """
+    [(inicio, fim)] das palavras do texto que combinam com os
+    termos da busca (mesma regra da busca: sem acento, prefixo e
+    plural simples). Posicoes no texto original.
+    """
+    if not texto or not termos:
+        return []
+
+    # Normaliza letra a letra para as posicoes baterem com o original.
+    plano = "".join(_normalizar_letra(c) for c in str(texto))
+    trechos = []
+
+    for achado in re.finditer(r"[a-z0-9]+", plano):
+        palavra = achado.group()
+        if any(_combina(t, palavra) for t in termos):
+            trechos.append((achado.start(), achado.end()))
+
+    return trechos
+
+
 def palavras(texto):
     return [p for p in normalizar(texto).split() if p]
 

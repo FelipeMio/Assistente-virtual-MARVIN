@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import messagebox
 
 import customtkinter as ctk
@@ -12,7 +13,7 @@ from PIL import Image, ImageTk
 from marvin.config import load_cfg
 from marvin.theme import get_modern_palette
 
-from .busca import buscar
+from .busca import buscar, termos_da_consulta, trechos_para_grifar
 from .indice import PASTA_IMAGENS, carregar_manuais, registros_de_busca
 
 
@@ -29,6 +30,10 @@ MAX_CACHE_PRINTS = 160
 # Na tela ficam ~1,4x o tamanho do PDF: nitidos e sem
 # ocupar mais espaco que o necessario.
 ESCALA_PRINT = 0.56
+
+# Marca-texto das palavras pesquisadas.
+GRIFO_FUNDO = "#F2C94C"
+GRIFO_TEXTO = "#1A1915"
 
 
 def _cores():
@@ -75,6 +80,8 @@ class JanelaManual:
         self._editor = None
         self._aberta = False
         self.fonte = _fonte
+        self._textos = []
+        self._fontes_tk = {}
 
         self.win = ctk.CTkToplevel(comp.root)
 
@@ -344,6 +351,7 @@ class JanelaManual:
 
         resultados = self._resultados()
         self._desenhar_lista(resultados)
+        self._aplicar_grifo()
 
         if self.entrada.get().strip():
             n = len(resultados)
@@ -464,7 +472,7 @@ class JanelaManual:
     # Manual da tarefa
     # ---------------------------------------------------------
 
-    def mostrar(self, manual):
+    def mostrar(self, manual, rolar_ate_grifo=True):
         self._manual = manual
 
         self.titulo.configure(text=manual["titulo"])
@@ -477,6 +485,10 @@ class JanelaManual:
         self._desenhar_manual()
         self._marcar_selecionado(manual["id"])
 
+        if self._aplicar_grifo() and rolar_ate_grifo:
+            # Leva direto ao primeiro trecho grifado.
+            self.win.after(120, self._rolar_ate_grifo)
+
     def _limpar_conteudo(self):
         # Destroi os widgets ANTES de soltar as imagens
         # (evita TclError: image "pyimageNNN" doesn't exist).
@@ -488,6 +500,7 @@ class JanelaManual:
 
         self._conteudo = []
         self._fotos = []
+        self._textos = []
 
     def _escala(self):
         # Com zoom do Windows (125%, 150%...) o winfo_width vem em
@@ -548,11 +561,7 @@ class JanelaManual:
 
         if m.get("resumo"):
             self._add(
-                ctk.CTkLabel(
-                    self.corpo, text=m["resumo"], text_color=c["dim"],
-                    font=_fonte(12), anchor="w", justify="left",
-                    wraplength=largura - 20,
-                ),
+                self._texto(self.corpo, m["resumo"], cor=c["dim"]),
                 fill="x", padx=12, pady=(2, 6),
             )
 
@@ -572,11 +581,7 @@ class JanelaManual:
         for etapa in m.get("etapas") or []:
             if etapa.get("titulo"):
                 self._add(
-                    ctk.CTkLabel(
-                        self.corpo, text=etapa["titulo"],
-                        text_color=c["text"], font=_fonte(14, "bold"),
-                        anchor="w",
-                    ),
+                    self._texto(self.corpo, etapa["titulo"], tamanho=14, peso="bold"),
                     fill="x", padx=12, pady=(16, 4),
                 )
 
@@ -597,11 +602,7 @@ class JanelaManual:
 
             for obs in observacoes:
                 self._add(
-                    ctk.CTkLabel(
-                        self.corpo, text=f"•  {obs}", text_color=c["text"],
-                        font=_fonte(12), anchor="w", justify="left",
-                        wraplength=quebra,
-                    ),
+                    self._texto(self.corpo, f"•  {obs}"),
                     fill="x", padx=16, pady=2,
                 )
 
@@ -628,21 +629,17 @@ class JanelaManual:
             font=_fonte(11, "bold"),
         ).grid(row=0, column=0, sticky="nw", padx=(4, 10), pady=(1, 0))
 
-        ctk.CTkLabel(
-            linha, text=passo.get("texto", ""), text_color=c["text"],
-            font=_fonte(12), anchor="w", justify="left",
-            wraplength=quebra,
-        ).grid(row=0, column=1, sticky="ew")
+        self._texto(linha, passo.get("texto", "")).grid(
+            row=0, column=1, sticky="ew", pady=(3, 0),
+        )
 
         linha_atual = 1
 
         if passo.get("nota"):
-            ctk.CTkLabel(
-                linha, text=f"  {passo['nota']}  ",
-                fg_color=c["surface"], text_color=c["dim"],
-                corner_radius=6, font=_fonte(11, inclinada=True),
-                anchor="w", justify="left", wraplength=quebra - 10,
-            ).grid(row=linha_atual, column=1, sticky="w", pady=(4, 0))
+            self._texto(
+                linha, passo["nota"], tamanho=11, cor=c["dim"],
+                fundo=c["surface"], inclinada=True, margem=8,
+            ).grid(row=linha_atual, column=1, sticky="ew", pady=(4, 0))
             linha_atual += 1
 
         if str(passo.get("query") or "").strip():
@@ -659,6 +656,93 @@ class JanelaManual:
             tk.Label(moldura, image=foto, bd=0).pack(padx=1, pady=1)
             moldura.grid(row=linha_atual, column=1, sticky="w", pady=(8, 4))
             linha_atual += 1
+
+    # ---------------------------------------------------------
+    # Texto com marca-texto (tk.Text: da para grifar uma palavra)
+    # ---------------------------------------------------------
+
+    def _fonte_tk(self, tamanho, peso="normal", inclinada=False):
+        chave = (tamanho, peso, inclinada)
+
+        if chave not in self._fontes_tk:
+            self._fontes_tk[chave] = tkfont.Font(
+                family="Segoe UI",
+                size=-max(1, round(tamanho * self._escala())),
+                weight=peso,
+                slant="italic" if inclinada else "roman",
+            )
+
+        return self._fontes_tk[chave]
+
+    def _texto(self, pai, texto, tamanho=12, peso="normal", cor=None,
+               fundo=None, inclinada=False, margem=0):
+        c = self.c
+
+        t = tk.Text(
+            pai, wrap="word", width=1, height=1,
+            bd=0, relief="flat", highlightthickness=0,
+            padx=margem, pady=4 if margem else 0,
+            bg=fundo or c["card"], fg=cor or c["text"],
+            font=self._fonte_tk(tamanho, peso, inclinada),
+            cursor="arrow", takefocus=0, insertwidth=0,
+            selectbackground=c["hover"], exportselection=True,
+        )
+        t.insert("1.0", str(texto or ""))
+        t.tag_configure("grifo", background=GRIFO_FUNDO, foreground=GRIFO_TEXTO)
+        t.configure(state="disabled")
+
+        # A altura acompanha as linhas quebradas pela largura.
+        t.bind("<Configure>", lambda e, w=t: self._ajustar_texto(w), add="+")
+        self._textos.append(t)
+        return t
+
+    def _ajustar_texto(self, t):
+        try:
+            linhas = t.count("1.0", "end", "displaylines")
+            linhas = linhas[0] if isinstance(linhas, tuple) else linhas
+            linhas = max(1, int(linhas or 1))
+
+            if int(t.cget("height")) != linhas:
+                t.configure(height=linhas)
+        except (tk.TclError, TypeError, ValueError):
+            pass
+
+    def _aplicar_grifo(self):
+        """Grifa as palavras da busca no manual aberto. Retorna o 1o widget grifado."""
+        termos = termos_da_consulta(self.entrada.get())
+        primeiro = None
+
+        for t in self._textos:
+            try:
+                t.tag_remove("grifo", "1.0", "end")
+
+                if not termos:
+                    continue
+
+                for inicio, fim in trechos_para_grifar(t.get("1.0", "end-1c"), termos):
+                    t.tag_add("grifo", f"1.0+{inicio}c", f"1.0+{fim}c")
+
+                    if primeiro is None:
+                        primeiro = t
+            except tk.TclError:
+                continue
+
+        self._primeiro_grifo = primeiro
+        return primeiro
+
+    def _rolar_ate_grifo(self):
+        alvo = getattr(self, "_primeiro_grifo", None)
+
+        if alvo is None:
+            return
+
+        try:
+            self.win.update_idletasks()
+            y = alvo.winfo_rooty() - self.corpo.winfo_rooty()
+            altura = max(1, self.corpo.winfo_height())
+            self.corpo._parent_canvas.yview_moveto(max(0.0, (y - 90) / altura))
+        except (tk.TclError, AttributeError):
+            pass
 
     def _bloco_query(self, pai, linha, query):
         """Query do passo, com botao para copiar."""
