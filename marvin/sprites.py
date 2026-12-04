@@ -82,6 +82,42 @@ def skin_tem_compacto(skin_id, pasta=None):
     return raiz is not None and (raiz / "compact" / "01.png").exists()
 
 
+_cache_fontes = {}
+LADO_MAX_FONTE = 640
+
+
+def abrir_imagem_da_skin(arquivo):
+    """
+    Abre a imagem da skin uma vez so (em memoria). Imagens muito
+    grandes (ex.: 2000 px) sao guardadas ja reduzidas para 640 px,
+    mais que o MARVIN usa (ate 180 px): mudar o tamanho nas
+    Configuracoes fica leve e o desenho e o mesmo.
+    """
+    arquivo = Path(arquivo)
+    chave = (str(arquivo), arquivo.stat().st_mtime)
+
+    imagem = _cache_fontes.get(chave)
+
+    if imagem is None:
+        with Image.open(arquivo) as original:
+            imagem = original.convert("RGBA")
+
+        if max(imagem.size) > LADO_MAX_FONTE:
+            imagem = _caber(imagem, LADO_MAX_FONTE, LADO_MAX_FONTE)
+
+        _cache_fontes.clear()
+        _cache_fontes[chave] = imagem
+
+    return imagem
+
+
+def area_opaca(imagem, limite=24):
+    """Caixa (x0, y0, x1, y1) da parte visivel da imagem."""
+    return imagem.getchannel("A").point(
+        lambda v: 255 if v > limite else 0
+    ).getbbox()
+
+
 def quadro_imagem_unica(imagem, tamanho):
     """A imagem inteira dentro do quadro quadrado do MARVIN, apoiada embaixo."""
     imagem = imagem.convert("RGBA")
@@ -101,8 +137,9 @@ def imagem_normal_da_skin(skin_id, tamanho, pasta=None):
     raiz = raiz_da_skin(skin_id, pasta)
 
     if raiz is None:
-        with Image.open(caminho_da_skin(skin_id, pasta)) as img:
-            return quadro_imagem_unica(img, tamanho)
+        return quadro_imagem_unica(
+            abrir_imagem_da_skin(caminho_da_skin(skin_id, pasta)), tamanho,
+        )
 
     with Image.open(raiz / "idle" / "01.png") as img:
         return img.convert("RGBA").resize(
@@ -648,8 +685,13 @@ class SpriteLoader:
         """
         # A imagem como ela e (sem recorte), no tamanho escolhido
         # nas Configuracoes, como o quadro do gato.
-        with Image.open(arquivo) as original:
-            quadro = quadro_imagem_unica(original, self.normal_sprite_size())
+        quadro = quadro_imagem_unica(
+            abrir_imagem_da_skin(arquivo), self.normal_sprite_size(),
+        )
+
+        # Parte visivel do quadro: o MARVIN usa para deixar toda
+        # essa area "pegavel" com o mouse (nao so os tracos).
+        self.area_opaca = area_opaca(quadro)
 
         normal = ImageTk.PhotoImage(quadro)
 
@@ -691,6 +733,7 @@ class SpriteLoader:
         return assets
 
     def load_all(self):
+        self.area_opaca = None
         caminho = caminho_da_skin(skin_configurada(self.config))
 
         if caminho is not None:

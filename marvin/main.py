@@ -1255,6 +1255,7 @@ class MarvinCompanion:
 
             self.root.withdraw()
             self._is_hidden = True
+            self._esconder_area_de_toque()
 
         except tk.TclError:
             pass
@@ -1526,7 +1527,12 @@ class MarvinCompanion:
 
         # Skin sem desenho de modo compacto (ex.: uma logo):
         # sai do compacto e desliga a opcao.
-        if not self._tem_compacto():
+        # (Na abertura do MARVIN isto roda antes do modo
+        # compacto existir: ai nao ha nada para desligar.)
+        if (
+            getattr(self, "_compact", None) is not None
+            and not self._tem_compacto()
+        ):
             if self._compact_mode:
                 try:
                     self._compact.restore()
@@ -1539,6 +1545,119 @@ class MarvinCompanion:
             self._tray.update_menu()
         except Exception:
             pass
+
+    # ── Area de toque (skins de imagem) ────────────────────────────────────
+    #
+    # A janela do MARVIN e transparente pela cor-chave do Windows:
+    # o clique so "pega" onde ha desenho. No gato isso e o corpo
+    # todo; numa logo sao so os tracos das letras, e ficava dificil
+    # arrastar. Uma janelinha quase invisivel (alpha 0,01, que o
+    # Windows ainda deixa clicar) cobre a parte visivel da skin e
+    # repassa os cliques para o MARVIN.
+
+    def _area_de_toque(self):
+        janela = getattr(self, "_toque_win", None)
+
+        if janela is not None:
+            return janela
+
+        janela = tk.Toplevel(self.root)
+        janela.withdraw()
+        janela.overrideredirect(True)
+        janela.configure(bg="#000000", cursor="hand2")
+
+        try:
+            janela.attributes("-topmost", True)
+            janela.attributes("-alpha", 0.01)
+        except tk.TclError:
+            pass
+
+        def repassar(metodo):
+            def tratar(evento):
+                if metodo is None:
+                    return None
+                return metodo(self._evento_no_canvas(evento))
+            return tratar
+
+        mouse = self._mouse
+        janela.bind("<ButtonPress-1>", repassar(mouse.begin_drag))
+        janela.bind("<B1-Motion>", repassar(mouse.drag))
+        janela.bind("<ButtonRelease-1>", repassar(mouse.end_drag))
+        janela.bind("<Motion>", repassar(mouse.mouse_motion))
+        janela.bind("<Leave>", repassar(mouse.mouse_leave))
+        janela.bind("<Button-3>", repassar(getattr(mouse, "_on_right_click", None)))
+
+        self._toque_win = janela
+        self._toque_geo = None
+        return janela
+
+    def _esconder_area_de_toque(self):
+        janela = getattr(self, "_toque_win", None)
+
+        if janela is not None:
+            try:
+                janela.withdraw()
+            except tk.TclError:
+                pass
+            self._toque_geo = None
+
+    def _evento_no_canvas(self, evento):
+        """Mesmo evento, com x/y relativos ao canvas do MARVIN."""
+        class _Evento:
+            pass
+
+        novo = _Evento()
+        novo.widget = self.cv
+        novo.x_root = evento.x_root
+        novo.y_root = evento.y_root
+        novo.x = evento.x_root - self.cv.winfo_rootx()
+        novo.y = evento.y_root - self.cv.winfo_rooty()
+        novo.num = getattr(evento, "num", 1)
+        novo.state = getattr(evento, "state", 0)
+        novo.delta = getattr(evento, "delta", 0)
+        return novo
+
+    def _posicionar_area_de_toque(self):
+        area = getattr(self._sprite_loader, "area_opaca", None)
+        janela = getattr(self, "_toque_win", None)
+
+        visivel = (
+            area is not None
+            and not self._compact_mode
+            and self.root.winfo_viewable()
+        )
+
+        if not visivel:
+            if janela is not None and self._toque_geo is not None:
+                janela.withdraw()
+                self._toque_geo = None
+            return
+
+        janela = self._area_de_toque()
+
+        frames = self._sprite_renderer.idle_frames
+        if not frames:
+            return
+
+        lado = frames[0].width()
+        x0, y0, x1, y1 = area
+
+        # Mesmo calculo do _draw_normal_frame (centro e base do quadro).
+        esquerda = self._sprite_renderer.normal_width // 2 - lado // 2
+        topo = self._sprite_renderer.normal_height - 8 - frames[0].height()
+
+        x = self.cv.winfo_rootx() + esquerda + x0
+        y = self.cv.winfo_rooty() + topo + y0 - 4   # folga do "flutuar"
+        geo = f"{max(1, x1 - x0)}x{max(1, y1 - y0 + 8)}+{x}+{y}"
+
+        if geo != self._toque_geo:
+            janela.geometry(geo)
+
+            if self._toque_geo is None:
+                janela.deiconify()
+                janela.lift()
+
+            self._toque_geo = geo
 
     def _tem_compacto(self):
         """A skin atual tem modo compacto?"""
@@ -1798,6 +1917,7 @@ class MarvinCompanion:
 
     def _stop_animation(self):
         self._animation_running = False
+        self._esconder_area_de_toque()
 
         job = self._animation_job
         self._animation_job = None
@@ -1857,6 +1977,11 @@ class MarvinCompanion:
         self._animation_job = None
 
         self.t += 0.05
+
+        try:
+            self._posicionar_area_de_toque()
+        except Exception:
+            logger.exception("Erro na area de toque da skin.")
 
         # Manual aberto: quando nao tem mais nada acontecendo
         # (fala, lembrete, aviso), volta a ficar lendo.
@@ -2198,6 +2323,20 @@ if __name__ == "__main__":
     # Caminho usado pelo atalho de inicializacao com o Windows
     # (pythonw -m marvin.main).
     from .single_instance import garantir_instancia_unica
+
+    # Se o Python/Tk cair de vez (sem erro "normal"), registra
+    # onde foi em .marvin/logs/travamentos.log para investigar.
+    try:
+        import faulthandler
+
+        _pasta_logs = Path.home() / ".marvin" / "logs"
+        _pasta_logs.mkdir(parents=True, exist_ok=True)
+        _arquivo_travamento = open(
+            _pasta_logs / "travamentos.log", "a", encoding="utf-8",
+        )
+        faulthandler.enable(_arquivo_travamento)
+    except Exception:
+        pass
 
     if garantir_instancia_unica():
         MarvinCompanion().run()
