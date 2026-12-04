@@ -10,6 +10,173 @@ logger = logging.getLogger(
 )
 
 
+# ============================================================
+# SKINS
+#
+# O gato e a skin padrao (assets do projeto). As outras ficam
+# so no PC, em %USERPROFILE%\.marvin\skins (nunca no projeto):
+#   - uma imagem .png (ex.: logo): a mesma imagem em todos os
+#     estados;
+#   - uma pasta com a mesma estrutura de assets/marvin
+#     (idle/01.png, alert/01.png, compact/01.png...): skin
+#     animada completa. Estado que faltar usa o idle.
+# Em config.json: "skin" = "gato" ou o nome do arquivo/pasta.
+# ============================================================
+
+PASTA_SKINS = Path.home() / ".marvin" / "skins"
+SKIN_PADRAO = "gato"
+ASSETS_GATO = Path(__file__).resolve().parent / "assets" / "marvin"
+
+
+def lista_skins(pasta=None):
+    """[(id, nome)] com o gato primeiro e depois as skins da pasta."""
+    pasta = Path(pasta) if pasta else PASTA_SKINS
+    lista = [(SKIN_PADRAO, "MARVIN (gato)")]
+
+    try:
+        itens = sorted(pasta.iterdir(), key=lambda a: a.name.lower())
+    except OSError:
+        itens = []
+
+    for item in itens:
+        if item.is_dir() and (item / "idle" / "01.png").exists():
+            lista.append((item.name, item.name))
+        elif item.is_file() and item.suffix.lower() == ".png":
+            lista.append((item.name, item.stem))
+
+    return lista
+
+
+def skin_configurada(config):
+    # "personagem" era o nome antigo da opcao.
+    return str(
+        config.get("skin") or config.get("personagem") or SKIN_PADRAO
+    )
+
+
+def caminho_da_skin(skin_id, pasta=None):
+    """Pasta de assets (skin animada) ou arquivo .png; None = gato."""
+    if not skin_id or skin_id == SKIN_PADRAO:
+        return None
+
+    caminho = (Path(pasta) if pasta else PASTA_SKINS) / skin_id
+    return caminho if caminho.exists() else None
+
+
+def raiz_da_skin(skin_id, pasta=None):
+    """Pasta no formato assets/marvin (gato ou skin animada); None = imagem unica."""
+    caminho = caminho_da_skin(skin_id, pasta)
+
+    if caminho is None:
+        return ASSETS_GATO
+
+    return caminho if caminho.is_dir() else None
+
+
+def skin_tem_compacto(skin_id, pasta=None):
+    """
+    Modo compacto precisa de desenho proprio (compact/01.png).
+    Skin de imagem unica (ex.: logo) nao tem.
+    """
+    raiz = raiz_da_skin(skin_id, pasta)
+    return raiz is not None and (raiz / "compact" / "01.png").exists()
+
+
+def quadro_imagem_unica(imagem, tamanho):
+    """A imagem inteira dentro do quadro quadrado do MARVIN, apoiada embaixo."""
+    imagem = imagem.convert("RGBA")
+    figura = _caber(imagem, tamanho, tamanho)
+
+    quadro = Image.new("RGBA", (tamanho, tamanho), (0, 0, 0, 0))
+    quadro.paste(
+        figura,
+        ((tamanho - figura.width) // 2, tamanho - figura.height),
+        figura,
+    )
+    return quadro
+
+
+def imagem_normal_da_skin(skin_id, tamanho, pasta=None):
+    """Como a skin aparece no modo normal, no tamanho dado (PIL)."""
+    raiz = raiz_da_skin(skin_id, pasta)
+
+    if raiz is None:
+        with Image.open(caminho_da_skin(skin_id, pasta)) as img:
+            return quadro_imagem_unica(img, tamanho)
+
+    with Image.open(raiz / "idle" / "01.png") as img:
+        return img.convert("RGBA").resize(
+            (tamanho, tamanho), Image.Resampling.NEAREST,
+        )
+
+
+def quadros_de_previa(skin_id, pasta=None):
+    """
+    Imagens (PIL) para a previa da skin: olho aberto e, se tiver,
+    olho fechado. Retorna (quadros, pixel_art).
+    """
+    caminho = caminho_da_skin(skin_id, pasta)
+
+    if caminho is None:
+        raiz, pixel_art = ASSETS_GATO, True
+    elif caminho.is_dir():
+        raiz, pixel_art = caminho, True
+    else:
+        with Image.open(caminho) as img:
+            return [img.convert("RGBA")], False
+
+    quadros = []
+    for nome in ("01.png", "02.png"):
+        arquivo = raiz / "idle" / nome
+        if arquivo.exists():
+            with Image.open(arquivo) as img:
+                quadros.append(img.convert("RGBA"))
+
+    return quadros, pixel_art
+
+
+def preparar_skin(origem, pasta=None, nome=None):
+    """
+    Copia a imagem para a pasta de skins exatamente como ela e
+    (sem recortar nem tirar fundo). So converte para PNG se vier
+    em outro formato. Retorna o id (nome do arquivo).
+    """
+    pasta = Path(pasta) if pasta else PASTA_SKINS
+    pasta.mkdir(parents=True, exist_ok=True)
+
+    origem = Path(origem)
+
+    base = "".join(
+        c for c in (nome or origem.stem)
+        if c.isalnum() or c in " -_"
+    ).strip() or "skin"
+
+    destino = pasta / f"{base}.png"
+    n = 2
+    while destino.exists():
+        destino = pasta / f"{base} {n}.png"
+        n += 1
+
+    with Image.open(origem) as imagem:
+        formato = imagem.format
+
+        if formato == "PNG":
+            destino.write_bytes(origem.read_bytes())
+        else:
+            imagem.save(destino, "PNG")
+
+    return destino.name
+
+
+def _caber(imagem, largura, altura):
+    escala = min(largura / imagem.width, altura / imagem.height)
+    tamanho = (
+        max(1, int(imagem.width * escala)),
+        max(1, int(imagem.height * escala)),
+    )
+    return imagem.resize(tamanho, Image.Resampling.LANCZOS)
+
+
 class SpriteLoader:
 
     def __init__(
@@ -473,7 +640,70 @@ class SpriteLoader:
     # ALL
     # ========================================================
 
+    def load_imagem_unica(self, arquivo):
+        """
+        Skin de uma imagem so (ex.: logo): a mesma imagem para
+        todos os estados. O MARVIN continua animando (flutuar,
+        tremer no alerta) igual.
+        """
+        # A imagem como ela e (sem recorte), no tamanho escolhido
+        # nas Configuracoes, como o quadro do gato.
+        with Image.open(arquivo) as original:
+            quadro = quadro_imagem_unica(original, self.normal_sprite_size())
+
+        normal = ImageTk.PhotoImage(quadro)
+
+        logger.info("Skin carregada: %s", arquivo.name)
+
+        return {
+            "idle": [normal],
+            "alert": [normal],
+            "waiting": [normal],
+            "happy": normal,
+            # Sem desenho proprio de modo compacto: o modo fica
+            # indisponivel nesta skin.
+            "compact": [],
+            "yawn": [normal],
+            "reading": [normal],
+        }
+
+    def load_pasta(self, pasta):
+        """Skin animada: pasta com a estrutura de assets/marvin."""
+        outro = SpriteLoader(config=self.config, asset_root=pasta)
+        assets = outro._load_assets()
+
+        idle = assets.get("idle") or []
+        if not idle:
+            raise FileNotFoundError(pasta / "idle" / "01.png")
+
+        # Estado sem desenho na skin: usa o parado.
+        for estado in ("alert", "waiting", "yawn", "reading"):
+            if not assets.get(estado):
+                assets[estado] = [idle[0]]
+
+        if not assets.get("happy"):
+            assets["happy"] = idle[0]
+
+        # Sem pasta compact/: o modo compacto fica indisponivel.
+        assets["compact"] = assets.get("compact") or []
+
+        logger.info("Skin carregada: %s", pasta.name)
+        return assets
+
     def load_all(self):
+        caminho = caminho_da_skin(skin_configurada(self.config))
+
+        if caminho is not None:
+            try:
+                if caminho.is_dir():
+                    return self.load_pasta(caminho)
+                return self.load_imagem_unica(caminho)
+            except Exception:
+                logger.exception("Erro ao carregar a skin; usando o gato.")
+
+        return self._load_assets()
+
+    def _load_assets(self):
         return {
             "idle":
                 self.load_idle_frames(),

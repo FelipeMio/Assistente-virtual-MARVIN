@@ -21,6 +21,13 @@ warnings.filterwarnings(
 )
 
 from ..config import save_cfg
+from ..sprites import (
+    imagem_normal_da_skin,
+    lista_skins,
+    raiz_da_skin,
+    skin_configurada,
+    skin_tem_compacto,
+)
 from ..hotkey import atalho_de_evento
 from ..theme import get_modern_palette
 
@@ -509,22 +516,6 @@ class SettingsWindow:
 
             if modo == "normal":
 
-                arquivo = (
-                    base
-                    / "idle"
-                    / "01.png"
-                )
-
-                if not arquivo.exists():
-                    raise FileNotFoundError(
-                        arquivo
-                    )
-
-                imagem = (
-                    Image.open(arquivo)
-                    .convert("RGBA")
-                )
-
                 tamanho = max(
                     1,
                     int(
@@ -534,12 +525,10 @@ class SettingsWindow:
                     )
                 )
 
-                imagem = imagem.resize(
-                    (
-                        tamanho,
-                        tamanho
-                    ),
-                    Image.Resampling.NEAREST
+                # A skin em uso (gato, logo ou outra).
+                imagem = imagem_normal_da_skin(
+                    skin_configurada(self.cfg),
+                    tamanho,
                 )
 
                 titulo = (
@@ -557,7 +546,7 @@ class SettingsWindow:
             elif modo == "compact":
 
                 pasta = (
-                    base
+                    (raiz_da_skin(skin_configurada(self.cfg)) or base)
                     / "compact"
                 )
 
@@ -1088,6 +1077,47 @@ class SettingsWindow:
                 "Escuro"
             )
 
+        # Skin: o gato ou outros personagens (troca como num jogo).
+        skin_card = ctk.CTkFrame(
+            body,
+            fg_color=self.colors["surface"],
+            corner_radius=10,
+            border_width=1,
+            border_color=self.colors["border"],
+        )
+        skin_card.pack(fill="x", pady=(10, 0))
+        skin_card.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            skin_card,
+            text="Skin",
+            text_color=self.colors["text"],
+            anchor="w",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+        ).grid(row=0, column=0, sticky="w", padx=14, pady=(10, 0))
+
+        self.skin_nome = ctk.CTkLabel(
+            skin_card,
+            text=self._nome_da_skin(),
+            text_color=self.colors["dim"],
+            anchor="w",
+            font=ctk.CTkFont(family="Segoe UI", size=10),
+        )
+        self.skin_nome.grid(row=1, column=0, sticky="w", padx=14, pady=(0, 10))
+
+        ctk.CTkButton(
+            skin_card,
+            text="Trocar skin",
+            width=120,
+            height=34,
+            corner_radius=8,
+            fg_color=self.colors["accent"],
+            hover_color=self.colors["accent_hover"],
+            text_color="#FFFFFF",
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            command=self._trocar_skin,
+        ).grid(row=0, column=1, rowspan=2, padx=12, pady=10)
+
         # ======================================================
         # COMPORTAMENTO
         # ======================================================
@@ -1266,6 +1296,17 @@ class SettingsWindow:
             str(self.v_size_compact.get()),
             self._size_compact_changed
         )
+
+        # Skin sem modo compacto: o controle da lugar a um aviso.
+        self.size_compact_bloco = self.size_compact_slider.master
+        self.size_compact_aviso = ctk.CTkLabel(
+            body,
+            text="Modo compacto: esta skin não tem (só tamanho normal).",
+            text_color=self.colors["dim"],
+            anchor="w",
+            font=ctk.CTkFont(family="Segoe UI", size=10),
+        )
+        self._atualizar_compacto_da_skin()
 
         # ------------------------------------------------------
         # PREVIA DE TAMANHO
@@ -2020,6 +2061,52 @@ class SettingsWindow:
         )
 
         self.win.destroy()
+
+    def _atualizar_compacto_da_skin(self):
+        tem = skin_tem_compacto(skin_configurada(self.cfg))
+
+        try:
+            if tem:
+                self.size_compact_aviso.pack_forget()
+                if not self.size_compact_bloco.winfo_manager():
+                    self.size_compact_bloco.pack(
+                        fill="x", pady=(0, 14), after=self.size_normal_slider.master,
+                    )
+            else:
+                self.size_compact_bloco.pack_forget()
+                if not self.size_compact_aviso.winfo_manager():
+                    self.size_compact_aviso.pack(
+                        fill="x", pady=(0, 14), after=self.size_normal_slider.master,
+                    )
+        except tk.TclError:
+            pass
+
+    def _nome_da_skin(self):
+        atual = skin_configurada(self.cfg)
+        nome = next(
+            (n for sid, n in lista_skins() if sid == atual),
+            "MARVIN (gato)",
+        )
+        return f"Em uso: {nome}"
+
+    def _skin_trocada(self):
+        self.skin_nome.configure(text=self._nome_da_skin())
+        self._atualizar_compacto_da_skin()
+
+        try:
+            self._clear_size_preview()
+        except Exception:
+            pass
+
+    def _trocar_skin(self):
+        from .skins import abrir_trocar_skin
+
+        abrir_trocar_skin(
+            self.win,
+            self.comp,
+            self.cfg,
+            ao_trocar=lambda _sid, _nome: self._skin_trocada(),
+        )
 
     def _limpar(self):
         self._db_cleaner(30)

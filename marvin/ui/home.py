@@ -909,29 +909,31 @@ class HomeWindow:
             expand=True,
         )
 
-        # Modo compacto saiu do painel de clique: fica aqui
-        # (e na bandeja).
-        ctk.CTkButton(
-            footer,
-            text=self._rotulo_compacto(),
-            width=130,
-            height=36,
-            corner_radius=8,
-            fg_color="transparent",
-            hover_color=self.colors["button_hover"],
-            border_width=1,
-            border_color=self.colors["border"],
-            text_color=self.colors["text"],
-            font=ctk.CTkFont(
-                family="Segoe UI",
-                size=10,
-                weight="bold",
-            ),
-            command=self._alternar_compacto,
-        ).pack(
-            side="left",
-            padx=(8, 0),
-        )
+        # Modo compacto (some se a skin nao tiver).
+        tem_compacto = getattr(self.comp, "_tem_compacto", None)
+
+        if not callable(tem_compacto) or tem_compacto():
+            ctk.CTkButton(
+                footer,
+                text=self._rotulo_compacto(),
+                width=130,
+                height=36,
+                corner_radius=8,
+                fg_color="transparent",
+                hover_color=self.colors["button_hover"],
+                border_width=1,
+                border_color=self.colors["border"],
+                text_color=self.colors["text"],
+                font=ctk.CTkFont(
+                    family="Segoe UI",
+                    size=10,
+                    weight="bold",
+                ),
+                command=self._alternar_compacto,
+            ).pack(
+                side="left",
+                padx=(8, 0),
+            )
 
 
 

@@ -975,16 +975,19 @@ class InteractionPanel:
                 )
             )
 
-        # Rapido: corpo inteiro <-> so a cabeca.
-        acoes.append(
-            (
-                self.comp._np_label(),
-                lambda: [
-                    self._close(),
-                    self.comp._toggle_np()
-                ],
+        # Rapido: corpo inteiro <-> so a cabeca (se a skin tiver).
+        tem_compacto = getattr(self.comp, "_tem_compacto", None)
+
+        if not callable(tem_compacto) or tem_compacto():
+            acoes.append(
+                (
+                    self.comp._np_label(),
+                    lambda: [
+                        self._close(),
+                        self.comp._toggle_np()
+                    ],
+                )
             )
-        )
 
         self._grade_de_botoes(
             parent,

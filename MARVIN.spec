@@ -50,6 +50,7 @@ extension_hiddenimports = [
     "marvin.theme",
     "marvin.ui.branding",
     "marvin.ui.window_position",
+    "marvin.ui.skins",
     # extensao manual (janela e editor)
     "json",
     "unicodedata",

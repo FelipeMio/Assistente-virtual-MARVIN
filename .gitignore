@@ -29,3 +29,7 @@ desktop.ini
 manuais.json
 extensions/manual/imagens/
 extensions/manual/paginas/
+
+# Skins e personagens ficam so no PC (ex.: logo da empresa)
+skins/
+personagens/

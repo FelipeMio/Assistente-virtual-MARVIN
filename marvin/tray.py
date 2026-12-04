@@ -43,11 +43,13 @@ class TrayController:
         quick_capture_hotkey="",
         on_manual=None,
         on_checklist=None,
+        compact_disponivel=None,
     ):
         self.root = root
 
         self._on_manual = on_manual
         self._on_checklist = on_checklist
+        self._compact_disponivel = compact_disponivel
 
         self._on_quick_capture = on_quick_capture
         self._quick_capture_hotkey = quick_capture_hotkey
@@ -365,6 +367,8 @@ class TrayController:
                     bool(
                         self._compact_enabled()
                     ),
+                # Skin sem modo compacto (ex.: logo): some do menu.
+                visible=lambda item: self._compacto_disponivel(),
             ),
 
             pystray.MenuItem(
@@ -402,6 +406,14 @@ class TrayController:
             "Icone da bandeja iniciado."
         )
 
+
+    def _compacto_disponivel(self):
+        if not callable(self._compact_disponivel):
+            return True
+        try:
+            return bool(self._compact_disponivel())
+        except Exception:
+            return True
 
     def _quick_capture_label(self):
         atalho = self._quick_capture_hotkey

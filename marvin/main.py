@@ -1053,6 +1053,7 @@ class MarvinCompanion:
             on_home=self._open_home,
             on_manual=self._open_manual,
             on_checklist=self._tray_checklist,
+            compact_disponivel=self._tem_compacto,
             on_toggle_compact=self._toggle_np,
             compact_enabled=lambda:
                 self._compact_enabled,
@@ -1523,6 +1524,28 @@ class MarvinCompanion:
             assets
         )
 
+        # Skin sem desenho de modo compacto (ex.: uma logo):
+        # sai do compacto e desliga a opcao.
+        if not self._tem_compacto():
+            if self._compact_mode:
+                try:
+                    self._compact.restore()
+                except Exception:
+                    logger.exception("Erro ao sair do modo compacto.")
+
+            self._compact_enabled = False
+
+        try:
+            self._tray.update_menu()
+        except Exception:
+            pass
+
+    def _tem_compacto(self):
+        """A skin atual tem modo compacto?"""
+        return bool(
+            getattr(self._sprite_renderer, "compact_frames", None)
+        )
+
 
     def _update_waiting_reaction(self):
         """Atualiza a fala enquanto o lembrete e ignorado."""
@@ -1606,13 +1629,21 @@ class MarvinCompanion:
 
 
     def _np_label(self):
-        if self._compact_enabled:
+        if self._compact_enabled and self._tem_compacto():
             return "Mostrar MARVIN"
 
         return "Modo compacto"
 
     def _toggle_np(self):
         ativando = not self._compact_enabled
+
+        if ativando and not self._tem_compacto():
+            self.say(
+                "Esta skin não tem modo compacto.",
+                "talking",
+                3000,
+            )
+            return
 
         self._compact_enabled = ativando
 
@@ -1843,6 +1874,7 @@ class MarvinCompanion:
             and not self._reminder_queue
             and self.state == "idle"
             and not self.bubble
+            and self._tem_compacto()
         ):
             self._sprite_renderer.reset_compact_animation()
 
