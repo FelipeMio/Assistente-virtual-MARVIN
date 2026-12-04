@@ -3,6 +3,7 @@
 import copy
 import logging
 import tkinter as tk
+import tkinter.font as tkfont
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -17,6 +18,9 @@ logger = logging.getLogger("marvin.extensions.manual")
 
 LARGURA_MINIATURA = 260
 ALTURA_MINIATURA = 150
+# Miniaturas ja reduzidas (abrir o editor de novo nao decodifica tudo).
+_cache_miniaturas = {}
+
 TIPOS_IMAGEM = [
     ("Imagens", "*.png *.jpg *.jpeg *.bmp *.gif"),
     ("Todos os arquivos", "*.*"),
@@ -43,6 +47,12 @@ class EditorManual:
 
         self._widgets = {}
         self._miniaturas = []
+        self._fontes_tk = {}
+        self._geracao = 0
+        self._area = None
+        self._cartoes = []
+        self._linhas = []
+        self._numeros = []
 
         self.win = ctk.CTkToplevel(janela.win)
         self.win.title(f"Editar - {manual.get('titulo', '')}")
@@ -211,6 +221,47 @@ class EditorManual:
             font=self._fonte(11, "bold"), command=comando,
         )
 
+    def _fonte_tk(self, tamanho, peso="normal"):
+        """Fonte para widgets tk puros, com o mesmo zoom dos do CTk."""
+        chave = (tamanho, peso)
+
+        if chave not in self._fontes_tk:
+            try:
+                escala = float(ctk.ScalingTracker.get_widget_scaling(self.win))
+            except Exception:
+                escala = 1.0
+
+            self._fontes_tk[chave] = tkfont.Font(
+                family="Segoe UI", size=-max(1, round(tamanho * escala)),
+                weight=peso,
+            )
+
+        return self._fontes_tk[chave]
+
+    def _leve(self, pai, texto, comando, ativo=True, fundo=None):
+        """
+        Botao leve (tk.Label). Os passos tem muitos botoes pequenos;
+        com CTkButton o editor ficava lento para abrir e redesenhar.
+        """
+        c = self.c
+        fundo = fundo or c["surface"]
+
+        b = tk.Label(
+            pai, text=texto, bg=fundo,
+            fg=c["text"] if ativo else c["border"],
+            font=self._fonte_tk(11, "bold"),
+            padx=9, pady=3, bd=0,
+            highlightthickness=1, highlightbackground=c["border"],
+            cursor="hand2" if ativo else "arrow",
+        )
+
+        if ativo:
+            b.bind("<Button-1>", lambda e: comando())
+            b.bind("<Enter>", lambda e: b.configure(bg=c["hover"]))
+            b.bind("<Leave>", lambda e: b.configure(bg=fundo))
+
+        return b
+
     def _desenhar(self, manter_rolagem=False):
         try:
             rolagem = self.corpo._parent_canvas.yview()[0]
@@ -218,6 +269,7 @@ class EditorManual:
             rolagem = 0
 
         self._limpar()
+        self._geracao += 1
 
         c = self.c
         m = self.m
@@ -242,12 +294,16 @@ class EditorManual:
             font=self._fonte(15, "bold"), anchor="w",
         ).pack(fill="x", padx=14, pady=(22, 4))
 
-        w["etapas"] = []
-        numero = 0
-        total = len(m["etapas"])
+        # As etapas entram aqui aos poucos (veja _construir_etapas),
+        # para a janela aparecer na hora mesmo com muitos passos.
+        self._area = ctk.CTkFrame(corpo, fg_color="transparent")
+        self._area.pack(fill="x")
 
-        for i, etapa in enumerate(m["etapas"]):
-            numero = self._etapa(i, etapa, numero, total)
+        total = len(m["etapas"])
+        w["etapas"] = [None] * total
+        self._cartoes = [None] * total
+        self._linhas = [[] for _ in range(total)]
+        self._numeros = [[] for _ in range(total)]
 
         self._botao(
             corpo, "+  Nova etapa", self._nova_etapa, largura=130,
@@ -277,21 +333,51 @@ class EditorManual:
 
         ctk.CTkFrame(corpo, height=18, fg_color="transparent").pack()
 
-        def rolar():
-            try:
-                self.corpo._parent_canvas.yview_moveto(rolagem if manter_rolagem else 0)
-            except Exception:
-                pass
+        destino = rolagem if manter_rolagem else 0
+        self._construir_etapas(0, self._geracao, destino)
 
-        self.win.after(60, rolar)
+    def _construir_etapas(self, i, geracao, rolagem):
+        if geracao != self._geracao or not self.existe():
+            return
 
-    def _etapa(self, i, etapa, numero, total):
+        total = len(self.m["etapas"])
+
+        if i < total:
+            self._etapa(i)
+            self.win.after(1, lambda: self._construir_etapas(i + 1, geracao, rolagem))
+            return
+
+        try:
+            self.corpo._parent_canvas.yview_moveto(rolagem)
+        except Exception:
+            pass
+
+    def _inicio_da_etapa(self, i):
+        return sum(len(e.get("passos") or []) for e in self.m["etapas"][:i])
+
+    def _renumerar(self):
+        n = 0
+        for rotulos in self._numeros:
+            for rotulo in rotulos:
+                n += 1
+                try:
+                    rotulo.configure(text=str(n))
+                except tk.TclError:
+                    pass
+
+    def _etapa(self, i, antes=None):
         c = self.c
+        etapa = self.m["etapas"][i]
+        total = len(self.m["etapas"])
+
         cartao = ctk.CTkFrame(
-            self.corpo, fg_color=c["surface"], corner_radius=10,
+            self._area, fg_color=c["surface"], corner_radius=10,
             border_width=1, border_color=c["border"],
         )
-        cartao.pack(fill="x", padx=10, pady=6)
+        if antes is not None:
+            cartao.pack(fill="x", padx=10, pady=6, before=antes)
+        else:
+            cartao.pack(fill="x", padx=10, pady=6)
 
         cab = ctk.CTkFrame(cartao, fg_color="transparent")
         cab.pack(fill="x", padx=10, pady=(10, 4))
@@ -313,44 +399,72 @@ class EditorManual:
             ("✕", lambda: self._remover_etapa(i), True),
         ]
         for col, (txt, cmd, ativo) in enumerate(botoes, 1):
-            b = self._botao(cab, txt, cmd)
-            if not ativo:
-                b.configure(state="disabled", text_color_disabled=self.c["border"])
-            b.grid(row=0, column=col, padx=2)
+            self._leve(cab, txt, cmd, ativo).grid(row=0, column=col, padx=2)
 
         registro = {"titulo": titulo, "passos": []}
-        self._widgets["etapas"].append(registro)
+        self._widgets["etapas"][i] = registro
+        self._cartoes[i] = cartao
+        self._linhas[i] = []
+        self._numeros[i] = []
 
         passos = etapa.setdefault("passos", [])
+        numero = self._inicio_da_etapa(i)
 
         for j, passo in enumerate(passos):
             numero += 1
-            registro["passos"].append(
-                self._passo(cartao, i, j, passo, numero, len(passos))
-            )
+            linha, reg, rotulo = self._passo(cartao, i, j, passo, numero, len(passos))
+            registro["passos"].append(reg)
+            self._linhas[i].append(linha)
+            self._numeros[i].append(rotulo)
 
-        self._botao(
-            cartao, "+  Passo", lambda: self._novo_passo(i), largura=90,
+        self._leve(
+            cartao, "+  Passo", lambda: self._novo_passo(i),
         ).pack(anchor="w", padx=46, pady=(4, 12))
 
-        return numero
+        return cartao
 
-    def _passo(self, pai, i, j, passo, numero, total):
+    def _refazer_etapa(self, i):
+        """Redesenha so a etapa i (no mesmo lugar)."""
+        antigo = self._cartoes[i]
+        self._etapa(i, antes=antigo)
+        antigo.destroy()
+        self._renumerar()
+
+    def _refazer_passo(self, i, j):
+        """Redesenha so o passo j da etapa i (no mesmo lugar)."""
+        antigo = self._linhas[i][j]
+        passos = self.m["etapas"][i]["passos"]
+        numero = self._inicio_da_etapa(i) + j + 1
+
+        linha, reg, rotulo = self._passo(
+            self._cartoes[i], i, j, passos[j], numero, len(passos), antes=antigo,
+        )
+        antigo.destroy()
+
+        self._widgets["etapas"][i]["passos"][j] = reg
+        self._linhas[i][j] = linha
+        self._numeros[i][j] = rotulo
+
+    def _passo(self, pai, i, j, passo, numero, total, antes=None):
         c = self.c
         linha = ctk.CTkFrame(pai, fg_color="transparent")
-        linha.pack(fill="x", padx=10, pady=(6, 4))
+        if antes is not None:
+            linha.pack(fill="x", padx=10, pady=(6, 4), before=antes)
+        else:
+            linha.pack(fill="x", padx=10, pady=(6, 4))
         linha.grid_columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(
-            linha, text=str(numero), width=26, height=26, corner_radius=13,
-            fg_color=c["accent"], text_color=c.get("on_accent", "#FFFFFF"),
-            font=self._fonte(11, "bold"),
-        ).grid(row=0, column=0, sticky="nw", padx=(0, 10), pady=(4, 0))
+        rotulo = tk.Label(
+            linha, text=str(numero), width=3, bg=c["accent"],
+            fg=c.get("on_accent", "#FFFFFF"), font=self._fonte_tk(11, "bold"),
+            bd=0, pady=3,
+        )
+        rotulo.grid(row=0, column=0, sticky="nw", padx=(0, 10), pady=(4, 0))
 
         texto = self._caixa(linha, passo.get("texto"))
         texto.grid(row=0, column=1, sticky="ew")
 
-        lado = ctk.CTkFrame(linha, fg_color="transparent")
+        lado = tk.Frame(linha, bg=c["surface"])
         lado.grid(row=0, column=2, sticky="n", padx=(8, 0))
 
         botoes = [
@@ -359,10 +473,7 @@ class EditorManual:
             ("✕", lambda: self._remover_passo(i, j), True),
         ]
         for col, (txt, cmd, ativo) in enumerate(botoes):
-            b = self._botao(lado, txt, cmd)
-            if not ativo:
-                b.configure(state="disabled", text_color_disabled=self.c["border"])
-            b.grid(row=0, column=col, padx=2)
+            self._leve(lado, txt, cmd, ativo).grid(row=0, column=col, padx=2)
 
         nota = ctk.CTkEntry(
             linha, height=30, corner_radius=8,
@@ -388,9 +499,8 @@ class EditorManual:
                 text_color=c["dim"], font=self._fonte(9, "bold"), anchor="w",
             ).grid(row=0, column=0, sticky="w")
 
-            self._botao(
-                caixa_query, "Remover query",
-                lambda: self._remover_query(i, j), largura=110,
+            self._leve(
+                caixa_query, "Remover query", lambda: self._remover_query(i, j),
             ).grid(row=0, column=1, sticky="e")
 
             linhas = str(passo.get("query") or "").count("\n") + 1
@@ -406,41 +516,50 @@ class EditorManual:
                 query.insert("1.0", passo["query"])
             query.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
-        prints = ctk.CTkFrame(linha, fg_color="transparent")
+            if passo.pop("_focar_query", False):
+                self.win.after(50, query.focus_set)
+
+        prints = tk.Frame(linha, bg=c["surface"])
         prints.grid(row=3, column=1, sticky="ew", pady=(6, 0))
 
         for k, nome in enumerate(passo.get("imagens") or []):
             self._miniatura(prints, i, j, k, nome)
 
-        acoes = ctk.CTkFrame(prints, fg_color="transparent")
+        acoes = tk.Frame(prints, bg=c["surface"])
         acoes.pack(anchor="w", pady=(2, 0))
 
-        self._botao(
-            acoes, "Colar print", lambda: self._colar_print(i, j), largura=110,
+        self._leve(
+            acoes, "Colar print", lambda: self._colar_print(i, j),
         ).pack(side="left", padx=(0, 6))
-        self._botao(
-            acoes, "Escolher imagem…", lambda: self._escolher_imagem(i, j), largura=140,
+        self._leve(
+            acoes, "Escolher imagem…", lambda: self._escolher_imagem(i, j),
         ).pack(side="left")
 
         if query is None:
-            self._botao(
-                acoes, "+ Query", lambda: self._nova_query(i, j), largura=80,
+            self._leve(
+                acoes, "+ Query", lambda: self._nova_query(i, j),
             ).pack(side="left", padx=(6, 0))
 
-        return {"texto": texto, "nota": nota, "query": query}
+        return linha, {"texto": texto, "nota": nota, "query": query}, rotulo
 
     def _miniatura(self, pai, i, j, k, nome):
         c = self.c
-        caixa = ctk.CTkFrame(pai, fg_color="transparent")
+        caixa = tk.Frame(pai, bg=c["surface"])
         caixa.pack(anchor="w", pady=(0, 6))
 
         arquivo = self.pasta / PASTA_IMAGENS / nome
 
         try:
-            with Image.open(arquivo) as img:
-                img = img.convert("RGB")
-                img.thumbnail((LARGURA_MINIATURA, ALTURA_MINIATURA))
-                foto = ImageTk.PhotoImage(img, master=self.win)
+            chave = (str(arquivo), arquivo.stat().st_mtime)
+            img = _cache_miniaturas.get(chave)
+
+            if img is None:
+                with Image.open(arquivo) as original:
+                    img = original.convert("RGB")
+                    img.thumbnail((LARGURA_MINIATURA, ALTURA_MINIATURA))
+                _cache_miniaturas[chave] = img
+
+            foto = ImageTk.PhotoImage(img, master=self.win)
             self._miniaturas.append(foto)
 
             moldura = tk.Frame(caixa, bg=c["border"], bd=0)
@@ -448,13 +567,13 @@ class EditorManual:
             moldura.pack(side="left")
 
         except OSError:
-            ctk.CTkLabel(
-                caixa, text=f"(print não encontrado: {nome})",
-                text_color=c["dim"], font=self._fonte(10),
+            tk.Label(
+                caixa, text=f"(print não encontrado: {nome})", bg=c["surface"],
+                fg=c["dim"], font=self._fonte_tk(10),
             ).pack(side="left")
 
-        self._botao(
-            caixa, "Remover print", lambda: self._remover_imagem(i, j, k), largura=110,
+        self._leve(
+            caixa, "Remover print", lambda: self._remover_imagem(i, j, k),
         ).pack(side="left", padx=8, anchor="n")
 
     # ---------------------------------------------------------
@@ -477,6 +596,10 @@ class EditorManual:
         m["quando"] = w["quando"].get().strip()
 
         for etapa, reg in zip(m["etapas"], w["etapas"]):
+            if reg is None:
+                # Etapa ainda nao desenhada: nada mudou nela.
+                continue
+
             etapa["titulo"] = reg["titulo"].get().strip()
 
             for passo, preg in zip(etapa["passos"], reg["passos"]):
@@ -500,15 +623,47 @@ class EditorManual:
 
     # ---------------------------------------------------------
     # Mudancas de estrutura
+    #   - etapas: redesenha o formulario
+    #   - passos: redesenha so a etapa ou o passo mexido
     # ---------------------------------------------------------
+
+    def _desenhado(self):
+        return all(r is not None for r in self._widgets.get("etapas") or [])
 
     def _alterar(self, funcao):
         self._colher()
         funcao(self.m["etapas"])
         self._desenhar(manter_rolagem=True)
 
+    def _no_passo(self, i, j, funcao):
+        if not self._desenhado():
+            return
+        self._colher()
+        funcao(self.m["etapas"][i]["passos"][j])
+        self._refazer_passo(i, j)
+
+    def _na_etapa(self, i, funcao):
+        if not self._desenhado():
+            return
+        self._colher()
+        funcao(self.m["etapas"][i]["passos"])
+        self._refazer_etapa(i)
+
     def _nova_etapa(self):
-        self._alterar(lambda e: e.append({"titulo": "", "passos": [{"texto": ""}]}))
+        if not self._desenhado():
+            return
+        self._colher()
+        self.m["etapas"].append({"titulo": "", "passos": [{"texto": ""}]})
+        i = len(self.m["etapas"]) - 1
+        self._widgets["etapas"].append(None)
+        self._cartoes.append(None)
+        self._linhas.append([])
+        self._numeros.append([])
+        # A anterior perde o "ultimo" (seta para baixo passa a valer).
+        if i > 0:
+            self._refazer_etapa(i - 1)
+        self._etapa(i)
+        self._renumerar()
 
     def _mover_etapa(self, i, d):
         def f(e):
@@ -519,7 +674,8 @@ class EditorManual:
         self._colher()
         etapa = self.m["etapas"][i]
         tem_conteudo = any(
-            p.get("texto") or p.get("imagens") for p in etapa.get("passos") or []
+            p.get("texto") or p.get("imagens") or p.get("query")
+            for p in etapa.get("passos") or []
         )
         if tem_conteudo and not messagebox.askyesno(
             "Remover etapa",
@@ -531,27 +687,33 @@ class EditorManual:
         self._alterar(lambda e: e.pop(i))
 
     def _novo_passo(self, i):
-        self._alterar(lambda e: e[i]["passos"].append({"texto": ""}))
+        self._na_etapa(i, lambda p: p.append({"texto": ""}))
 
     def _mover_passo(self, i, j, d):
-        def f(e):
-            p = e[i]["passos"]
-            p[j], p[j + d] = p[j + d], p[j]
-        self._alterar(f)
+        if not self._desenhado():
+            return
+        self._colher()
+        p = self.m["etapas"][i]["passos"]
+        p[j], p[j + d] = p[j + d], p[j]
+        self._refazer_passo(i, j)
+        self._refazer_passo(i, j + d)
 
     def _remover_passo(self, i, j):
         self._colher()
         passo = self.m["etapas"][i]["passos"][j]
-        if (passo.get("texto") or passo.get("imagens")) and not messagebox.askyesno(
+        if (
+            passo.get("texto") or passo.get("imagens") or passo.get("query")
+        ) and not messagebox.askyesno(
             "Remover passo", "Remover este passo?", parent=self.win,
         ):
             return
-        self._alterar(lambda e: e[i]["passos"].pop(j))
+        self._na_etapa(i, lambda p: p.pop(j))
 
     def _nova_query(self, i, j):
-        def f(e):
-            e[i]["passos"][j]["_com_query"] = True
-        self._alterar(f)
+        def f(passo):
+            passo["_com_query"] = True
+            passo["_focar_query"] = True
+        self._no_passo(i, j, f)
 
     def _remover_query(self, i, j):
         self._colher()
@@ -562,13 +724,13 @@ class EditorManual:
         ):
             return
 
-        def f(e):
-            e[i]["passos"][j]["query"] = ""
-            e[i]["passos"][j]["_com_query"] = False
-        self._alterar(f)
+        def f(passo):
+            passo["query"] = ""
+            passo["_com_query"] = False
+        self._no_passo(i, j, f)
 
     def _remover_imagem(self, i, j, k):
-        self._alterar(lambda e: e[i]["passos"][j]["imagens"].pop(k))
+        self._no_passo(i, j, lambda passo: passo["imagens"].pop(k))
 
     def _adicionar_imagem(self, i, j, imagem):
         try:
@@ -580,8 +742,8 @@ class EditorManual:
             )
             return
 
-        self._alterar(
-            lambda e: e[i]["passos"][j].setdefault("imagens", []).append(nome)
+        self._no_passo(
+            i, j, lambda passo: passo.setdefault("imagens", []).append(nome)
         )
 
     def _colar_print(self, i, j):
