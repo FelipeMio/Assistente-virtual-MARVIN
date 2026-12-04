@@ -52,7 +52,13 @@ def limpar_manual(manual):
             if _texto(passo.get("nota")):
                 novo["nota"] = _texto(passo.get("nota"))
 
-            if novo["texto"] or imagens:
+            # Query: mantem a formatacao (quebras e recuos), so
+            # tira linhas em branco do comeco e do fim.
+            query = str(passo.get("query") or "").strip("\n").rstrip()
+            if query.strip():
+                novo["query"] = query
+
+            if novo["texto"] or imagens or novo.get("query"):
                 passos.append(novo)
 
         titulo = _texto(etapa.get("titulo"))

@@ -374,8 +374,40 @@ class EditorManual:
             nota.insert(0, passo["nota"])
         nota.grid(row=1, column=1, sticky="ew", pady=(4, 0))
 
+        # Query: aparece quando o passo ja tem uma, ou depois de
+        # clicar em "+ Query".
+        query = None
+
+        if passo.get("query") or passo.get("_com_query"):
+            caixa_query = ctk.CTkFrame(linha, fg_color="transparent")
+            caixa_query.grid(row=2, column=1, sticky="ew", pady=(6, 0))
+            caixa_query.grid_columnconfigure(0, weight=1)
+
+            ctk.CTkLabel(
+                caixa_query, text="QUERY (o manual mostra com o botão \"Copiar query\")",
+                text_color=c["dim"], font=self._fonte(9, "bold"), anchor="w",
+            ).grid(row=0, column=0, sticky="w")
+
+            self._botao(
+                caixa_query, "Remover query",
+                lambda: self._remover_query(i, j), largura=110,
+            ).grid(row=0, column=1, sticky="e")
+
+            linhas = str(passo.get("query") or "").count("\n") + 1
+            query = ctk.CTkTextbox(
+                caixa_query, wrap="none", corner_radius=8,
+                height=max(4, min(linhas, 14)) * 18 + 16,
+                fg_color=c.get("input", c["bg"]),
+                border_color=c["border"], border_width=1,
+                text_color=c["text"],
+                font=ctk.CTkFont(family="Consolas", size=11),
+            )
+            if passo.get("query"):
+                query.insert("1.0", passo["query"])
+            query.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+
         prints = ctk.CTkFrame(linha, fg_color="transparent")
-        prints.grid(row=2, column=1, sticky="ew", pady=(6, 0))
+        prints.grid(row=3, column=1, sticky="ew", pady=(6, 0))
 
         for k, nome in enumerate(passo.get("imagens") or []):
             self._miniatura(prints, i, j, k, nome)
@@ -390,7 +422,12 @@ class EditorManual:
             acoes, "Escolher imagem…", lambda: self._escolher_imagem(i, j), largura=140,
         ).pack(side="left")
 
-        return {"texto": texto, "nota": nota}
+        if query is None:
+            self._botao(
+                acoes, "+ Query", lambda: self._nova_query(i, j), largura=80,
+            ).pack(side="left", padx=(6, 0))
+
+        return {"texto": texto, "nota": nota, "query": query}
 
     def _miniatura(self, pai, i, j, k, nome):
         c = self.c
@@ -445,6 +482,9 @@ class EditorManual:
             for passo, preg in zip(etapa["passos"], reg["passos"]):
                 passo["texto"] = caixa(preg["texto"])
                 passo["nota"] = preg["nota"].get().strip()
+
+                if preg.get("query") is not None:
+                    passo["query"] = preg["query"].get("1.0", "end").rstrip()
 
         m["observacoes"] = [
             l.strip() for l in caixa(w["observacoes"]).splitlines() if l.strip()
@@ -507,6 +547,25 @@ class EditorManual:
         ):
             return
         self._alterar(lambda e: e[i]["passos"].pop(j))
+
+    def _nova_query(self, i, j):
+        def f(e):
+            e[i]["passos"][j]["_com_query"] = True
+        self._alterar(f)
+
+    def _remover_query(self, i, j):
+        self._colher()
+        passo = self.m["etapas"][i]["passos"][j]
+
+        if str(passo.get("query") or "").strip() and not messagebox.askyesno(
+            "Remover query", "Remover a query deste passo?", parent=self.win,
+        ):
+            return
+
+        def f(e):
+            e[i]["passos"][j]["query"] = ""
+            e[i]["passos"][j]["_com_query"] = False
+        self._alterar(f)
 
     def _remover_imagem(self, i, j, k):
         self._alterar(lambda e: e[i]["passos"][j]["imagens"].pop(k))

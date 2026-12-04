@@ -645,6 +645,10 @@ class JanelaManual:
             ).grid(row=linha_atual, column=1, sticky="w", pady=(4, 0))
             linha_atual += 1
 
+        if str(passo.get("query") or "").strip():
+            self._bloco_query(linha, linha_atual, passo["query"])
+            linha_atual += 1
+
         for nome in passo.get("imagens") or []:
             foto = self._foto(nome, quebra)
 
@@ -655,6 +659,56 @@ class JanelaManual:
             tk.Label(moldura, image=foto, bd=0).pack(padx=1, pady=1)
             moldura.grid(row=linha_atual, column=1, sticky="w", pady=(8, 4))
             linha_atual += 1
+
+    def _bloco_query(self, pai, linha, query):
+        """Query do passo, com botao para copiar."""
+        c = self.c
+        query = str(query).strip("\n")
+
+        bloco = ctk.CTkFrame(
+            pai, fg_color=c["surface"], corner_radius=8,
+            border_width=1, border_color=c["border"],
+        )
+        bloco.grid(row=linha, column=1, sticky="ew", pady=(8, 4))
+        bloco.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            bloco, text="QUERY", text_color=c["dim"],
+            font=_fonte(9, "bold"), anchor="w",
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(8, 0))
+
+        botao = ctk.CTkButton(
+            bloco, text="Copiar query", width=110, height=28,
+            corner_radius=7, fg_color=c["accent"], hover_color=c["accent"],
+            text_color=c.get("on_accent", "#FFFFFF"),
+            font=_fonte(10, "bold"),
+        )
+        botao.configure(command=lambda: self._copiar(query, botao))
+        botao.grid(row=0, column=1, sticky="e", padx=8, pady=(8, 0))
+
+        linhas = query.count("\n") + 1
+        texto = ctk.CTkTextbox(
+            bloco, wrap="none", corner_radius=6,
+            height=min(linhas, 12) * 18 + 16,
+            fg_color=c["bg"], text_color=c["text"],
+            font=ctk.CTkFont(family="Consolas", size=11),
+            activate_scrollbars=linhas > 12,
+        )
+        texto.insert("1.0", query)
+        texto.configure(state="disabled")
+        texto.grid(row=1, column=0, columnspan=2, sticky="ew", padx=8, pady=8)
+
+    def _copiar(self, texto, botao):
+        try:
+            self.win.clipboard_clear()
+            self.win.clipboard_append(texto)
+            self.win.update()
+        except tk.TclError:
+            botao.configure(text="Não deu para copiar")
+            return
+
+        botao.configure(text="Copiada ✓")
+        self.win.after(1800, lambda: _restaurar(botao))
 
     def _foto(self, nome, largura_max):
         arquivo = self.pasta / PASTA_IMAGENS / nome
@@ -745,6 +799,13 @@ class JanelaManual:
                 subprocess.Popen(["xdg-open", str(pdf)])
         except Exception:
             logger.exception("Erro ao abrir o PDF do manual.")
+
+
+def _restaurar(botao):
+    try:
+        botao.configure(text="Copiar query")
+    except tk.TclError:
+        pass
 
 
 def _janela_atual():

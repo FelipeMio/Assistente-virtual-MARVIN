@@ -131,7 +131,13 @@ def _ligar_checklist(comp, abrir, dados):
     def atuais():
         return carregar_manuais(PASTA_MANUAL) or dados
 
-    checklist.registrar_manual(
+    registrar = getattr(checklist, "registrar_manual", None)
+
+    if not callable(registrar):
+        logger.info("Checklist sem ligacao com o manual (versao antiga).")
+        return
+
+    registrar(
         listar=lambda: [(m["id"], m["titulo"]) for m in atuais()["manuais"]],
         abrir=lambda manual_id: abrir(manual_id=manual_id),
         rotina=lambda: rotina.ler_rotina(atuais()),

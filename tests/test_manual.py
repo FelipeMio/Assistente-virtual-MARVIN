@@ -355,3 +355,31 @@ def test_limpar_manual_guarda_padroes_de_arquivo():
     assert m["arquivos"] == ["a*.csv"]
 
     assert "arquivos" not in ed.limpar_manual(dict(base, arquivos=[" "]))
+
+
+# ---- query por passo ----
+
+def test_limpar_manual_guarda_query_com_formatacao():
+    ed = _edicao()
+    sql = "\n\nSELECT *\n  FROM tabela\n WHERE id = 1   \n\n"
+    m = ed.limpar_manual({
+        "titulo": "T",
+        "etapas": [{"passos": [
+            {"texto": "Rode a query", "query": sql},
+            {"texto": "", "query": "SELECT 1"},     # so a query: fica
+            {"texto": "Sem query", "query": "   \n "},
+        ]}],
+    })
+
+    passos = m["etapas"][0]["passos"]
+    assert passos[0]["query"] == "SELECT *\n  FROM tabela\n WHERE id = 1"
+    assert passos[1] == {"texto": "", "query": "SELECT 1"}
+    assert "query" not in passos[2]
+
+
+def test_query_nao_entra_na_busca():
+    manual = {"titulo": "T", "etapas": [{"passos": [
+        {"texto": "Rode a consulta", "query": "SELECT segredo FROM tabela"},
+    ]}]}
+
+    assert "SELECT" not in indice.texto_do_manual(manual)
