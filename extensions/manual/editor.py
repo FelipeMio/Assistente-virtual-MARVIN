@@ -12,6 +12,7 @@ from PIL import Image, ImageTk
 
 from .edicao import limpar_manual, salvar_imagem, salvar_manual
 from .indice import PASTA_IMAGENS
+from .rolagem import Roda
 
 
 logger = logging.getLogger("marvin.extensions.manual")
@@ -133,6 +134,12 @@ class EditorManual:
         )
         self.corpo.grid(row=1, column=0, sticky="nsew", padx=14, pady=4)
 
+        try:
+            escala = float(ctk.ScalingTracker.get_widget_scaling(self.win))
+        except Exception:
+            escala = 1.0
+        self._roda = Roda(self.win, [self.corpo], escala)
+
         rodape = ctk.CTkFrame(self.win, fg_color="transparent")
         rodape.grid(row=2, column=0, sticky="ew", padx=22, pady=(8, 14))
         rodape.grid_columnconfigure(0, weight=1)
@@ -199,6 +206,7 @@ class EditorManual:
             t.insert("1.0", valor)
 
         t.bind("<KeyRelease>", lambda e, w=t: self._ajustar_altura(w), add="+")
+        self._roda.ligar(t)
         self.win.after(80, lambda w=t: self._ajustar_altura(w))
         return t
 
@@ -514,6 +522,7 @@ class EditorManual:
             )
             if passo.get("query"):
                 query.insert("1.0", passo["query"])
+            self._roda.ligar(query)
             query.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
             if passo.pop("_focar_query", False):

@@ -14,6 +14,7 @@ from marvin.config import load_cfg
 from marvin.theme import get_modern_palette
 
 from .busca import buscar, termos_da_consulta, trechos_para_grifar
+from .rolagem import Roda
 from .indice import PASTA_IMAGENS, carregar_manuais, registros_de_busca
 
 
@@ -310,6 +311,8 @@ class JanelaManual:
         self.corpo._parent_frame.bind(
             "<Configure>", self._ao_redimensionar, add="+",
         )
+
+        self._roda = Roda(self.win, [self.corpo, self.lista], self._escala())
 
         self._vazio = ctk.CTkLabel(
             self.lista,
@@ -693,6 +696,7 @@ class JanelaManual:
 
         # A altura acompanha as linhas quebradas pela largura.
         t.bind("<Configure>", lambda e, w=t: self._ajustar_texto(w), add="+")
+        self._roda.ligar(t)
         self._textos.append(t)
         return t
 
@@ -780,6 +784,7 @@ class JanelaManual:
         )
         texto.insert("1.0", query)
         texto.configure(state="disabled")
+        self._roda.ligar(texto)
         texto.grid(row=1, column=0, columnspan=2, sticky="ew", padx=8, pady=8)
 
     def _copiar(self, texto, botao):
