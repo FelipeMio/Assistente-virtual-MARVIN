@@ -60,6 +60,11 @@ class EditorManual:
         self._numeros = []
 
         self.win = ctk.CTkToplevel(janela.win)
+
+        # So aparece depois de montado: nada de janela "pela metade".
+        self.win.withdraw()
+        self._mostrado = False
+
         self.win.title(f"Editar - {manual.get('titulo', '')}")
         self.win.configure(fg_color=self.c["bg"])
         self.win.minsize(640, 480)
@@ -72,7 +77,6 @@ class EditorManual:
         self.win.bind("<Escape>", lambda e: self.cancelar())
         self.win.bind("<Control-s>", lambda e: self.salvar())
         self.win.protocol("WM_DELETE_WINDOW", self.cancelar)
-        self.win.after(150, self._trazer_para_frente)
 
     # ---------------------------------------------------------
     # Janela
@@ -106,6 +110,7 @@ class EditorManual:
         except tk.TclError:
             pass
         self.janela._editor = None
+        self.janela._editor_aberto()
 
     # ---------------------------------------------------------
     # Estrutura fixa
@@ -216,19 +221,34 @@ class EditorManual:
         e.pack(fill="x", padx=padx)
         return e
 
-    def _caixa(self, pai, valor, linhas=2, **grid):
-        t = ctk.CTkTextbox(
-            pai, height=24 + 20 * linhas, corner_radius=8, wrap="word",
-            fg_color=self.c.get("input", self.c["surface"]),
-            border_color=self.c["border"], border_width=1,
-            text_color=self.c["text"], font=self._fonte(12),
+    def _caixa(self, pai, valor, linhas=1, fonte=None, quebra="word", negrito=True):
+        """
+        Caixa de texto (tk.Text puro). O CTkTextbox e bonito mas
+        pesado: com dezenas de passos o editor demorava para abrir.
+        """
+        c = self.c
+        t = tk.Text(
+            pai, height=linhas, width=1, wrap=quebra, undo=True,
+            bg=c.get("input", c["surface"]), fg=c["text"],
+            insertbackground=c["text"], selectbackground=c["hover"],
+            font=fonte or self._fonte_tk(12),
+            relief="flat", bd=0, padx=9, pady=7,
+            highlightthickness=1, highlightbackground=c["border"],
+            highlightcolor=c["accent"],
         )
+        t._textbox = t  # mesma interface usada para o CTkTextbox
+        t._min_linhas = linhas if quebra == "none" else 1
+
         if valor:
             t.insert("1.0", valor)
 
         t.bind("<KeyRelease>", lambda e, w=t: self._ajustar_altura(w), add="+")
+        # Montada escondida a largura ainda e minima: recalcula a
+        # altura quando a caixa ganha o tamanho de verdade.
+        t.bind("<Configure>", lambda e, w=t: self._ajustar_altura(w), add="+")
         self._roda.ligar(t)
-        self._ligar_negrito(t)
+        if negrito:
+            self._ligar_negrito(t)
         self.win.after(80, lambda w=t: self._ajustar_altura(w))
         return t
 
@@ -315,6 +335,8 @@ class EditorManual:
                     campo._deactivate_placeholder()
 
                 e = campo._entry
+                if getattr(e, "mostrando_dica", False):
+                    e.tirar_dica()
                 texto = e.get()
 
                 if e.selection_present():
@@ -335,12 +357,14 @@ class EditorManual:
         except (tk.TclError, AttributeError):
             pass
 
-    def _ajustar_altura(self, caixa):
+    def _ajustar_altura(self, caixa, maximo=14):
+        minimo = getattr(caixa, "_min_linhas", 1)
         try:
-            linhas = caixa._textbox.count("1.0", "end", "displaylines")
+            linhas = caixa.count("1.0", "end", "displaylines")
             linhas = linhas[0] if isinstance(linhas, tuple) else linhas
-            linhas = max(1, min(int(linhas or 1), 14))
-            caixa.configure(height=24 + 20 * linhas)
+            linhas = max(minimo, min(int(linhas or 1), maximo))
+            if int(caixa.cget("height")) != linhas:
+                caixa.configure(height=linhas)
         except (tk.TclError, TypeError, ValueError):
             pass
 
@@ -354,9 +378,20 @@ class EditorManual:
             font=self._fonte(11, "bold"), command=comando,
         )
 
-    def _fonte_tk(self, tamanho, peso="normal"):
+    def _fonte_mono(self):
+        if "mono" not in self._fontes_tk:
+            try:
+                escala = float(ctk.ScalingTracker.get_widget_scaling(self.win))
+            except Exception:
+                escala = 1.0
+            self._fontes_tk["mono"] = tkfont.Font(
+                family="Consolas", size=-max(1, round(11 * escala)),
+            )
+        return self._fontes_tk["mono"]
+
+    def _fonte_tk(self, tamanho, peso="normal", inclinada=False):
         """Fonte para widgets tk puros, com o mesmo zoom dos do CTk."""
-        chave = (tamanho, peso)
+        chave = (tamanho, peso, inclinada)
 
         if chave not in self._fontes_tk:
             try:
@@ -366,7 +401,7 @@ class EditorManual:
 
             self._fontes_tk[chave] = tkfont.Font(
                 family="Segoe UI", size=-max(1, round(tamanho * escala)),
-                weight=peso,
+                weight=peso, slant="italic" if inclinada else "roman",
             )
 
         return self._fontes_tk[chave]
@@ -495,6 +530,12 @@ class EditorManual:
             except StopIteration:
                 self._construindo = False
 
+                if not self._mostrado:
+                    self._mostrado = True
+                    self.win.deiconify()
+                    self._trazer_para_frente()
+                    self.janela._editor_aberto()
+
                 # So volta a posicao quando foi um redesenho; na
                 # abertura nao mexe (a pessoa pode ja ter rolado).
                 if rolagem:
@@ -614,7 +655,7 @@ class EditorManual:
 
     def _passo(self, pai, i, j, passo, numero, total, antes=None):
         c = self.c
-        linha = ctk.CTkFrame(pai, fg_color="transparent")
+        linha = tk.Frame(pai, bg=c["surface"])
         if antes is not None:
             linha.pack(fill="x", padx=10, pady=(6, 4), before=antes)
         else:
@@ -643,15 +684,13 @@ class EditorManual:
         for col, (txt, cmd, ativo) in enumerate(botoes):
             self._leve(lado, txt, cmd, ativo).grid(row=0, column=col, padx=2)
 
-        nota = ctk.CTkEntry(
-            linha, height=30, corner_radius=8,
-            placeholder_text="Observação deste passo (opcional)",
-            fg_color=c.get("input", c["bg"]), border_color=c["border"],
-            text_color=c["dim"], font=self._fonte(11, inclinada=True),
+        nota = _EntradaComDica(
+            linha, "Observação deste passo (opcional)", c,
+            font=self._fonte_tk(11, "normal", True),
         )
         if passo.get("nota"):
-            nota.insert(0, passo["nota"])
-        nota.grid(row=1, column=1, sticky="ew", pady=(4, 0))
+            nota.definir(passo["nota"])
+        nota.grid(row=1, column=1, sticky="ew", pady=(4, 0), ipady=4)
         self._ligar_negrito(nota)
 
         # Query: aparece quando o passo ja tem uma, ou depois de
@@ -659,13 +698,14 @@ class EditorManual:
         query = None
 
         if passo.get("query") or passo.get("_com_query"):
-            caixa_query = ctk.CTkFrame(linha, fg_color="transparent")
+            caixa_query = tk.Frame(linha, bg=c["surface"])
             caixa_query.grid(row=2, column=1, sticky="ew", pady=(6, 0))
             caixa_query.grid_columnconfigure(0, weight=1)
 
-            ctk.CTkLabel(
+            tk.Label(
                 caixa_query, text="QUERY (o manual mostra com o botão \"Copiar query\")",
-                text_color=c["dim"], font=self._fonte(9, "bold"), anchor="w",
+                bg=c["surface"], fg=c["dim"], font=self._fonte_tk(9, "bold"),
+                anchor="w",
             ).grid(row=0, column=0, sticky="w")
 
             self._leve(
@@ -673,17 +713,11 @@ class EditorManual:
             ).grid(row=0, column=1, sticky="e")
 
             linhas = str(passo.get("query") or "").count("\n") + 1
-            query = ctk.CTkTextbox(
-                caixa_query, wrap="none", corner_radius=8,
-                height=max(4, min(linhas, 14)) * 18 + 16,
-                fg_color=c.get("input", c["bg"]),
-                border_color=c["border"], border_width=1,
-                text_color=c["text"],
-                font=ctk.CTkFont(family="Consolas", size=11),
+            query = self._caixa(
+                caixa_query, passo.get("query"),
+                linhas=max(4, min(linhas, 14)),
+                fonte=self._fonte_mono(), quebra="none", negrito=False,
             )
-            if passo.get("query"):
-                query.insert("1.0", passo["query"])
-            self._roda.ligar(query)
             query.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
             if passo.pop("_focar_query", False):
@@ -1011,3 +1045,47 @@ class EditorManual:
             return
 
         self._fechar()
+
+
+class _EntradaComDica(tk.Entry):
+    """tk.Entry com texto de dica (o tk puro nao tem placeholder)."""
+
+    def __init__(self, pai, dica, cores, font):
+        self._cores = cores
+        self._dica = dica
+        self.mostrando_dica = False
+
+        super().__init__(
+            pai, font=font, relief="flat", bd=0,
+            bg=cores.get("input", cores["surface"]), fg=cores["dim"],
+            insertbackground=cores["text"], selectbackground=cores["hover"],
+            highlightthickness=1, highlightbackground=cores["border"],
+            highlightcolor=cores["accent"],
+        )
+        self._entry = self
+
+        self.bind("<FocusIn>", lambda e: self.tirar_dica(), add="+")
+        self.bind("<FocusOut>", lambda e: self._por_dica(), add="+")
+        self._por_dica()
+
+    def definir(self, texto):
+        self.tirar_dica()
+        self.delete(0, "end")
+        self.insert(0, texto)
+
+    def tirar_dica(self):
+        if self.mostrando_dica:
+            self.mostrando_dica = False
+            tk.Entry.delete(self, 0, "end")
+            self.configure(fg=self._cores["text"])
+
+    def _por_dica(self):
+        if not tk.Entry.get(self):
+            self.mostrando_dica = True
+            tk.Entry.insert(self, 0, self._dica)
+            self.configure(fg=self._cores["dim"])
+
+    def get(self):
+        if self.mostrando_dica:
+            return ""
+        return tk.Entry.get(self)

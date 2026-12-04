@@ -851,7 +851,23 @@ class JanelaManual:
 
         from .editor import EditorManual
 
-        self._editor = EditorManual(self, self._manual)
+        # O editor monta escondido e aparece pronto; enquanto isso
+        # o botao avisa que esta abrindo.
+        self.botao_editar.configure(text="Abrindo...", state="disabled")
+        self.win.configure(cursor="watch")
+
+        try:
+            self._editor = EditorManual(self, self._manual)
+        except Exception:
+            self._editor_aberto()
+            raise
+
+    def _editor_aberto(self):
+        try:
+            self.botao_editar.configure(text="✎  Editar", state="normal")
+            self.win.configure(cursor="")
+        except tk.TclError:
+            pass
 
     def recarregar(self, manual_id=None):
         """Rele o manuais.json (depois de salvar) e mostra a tarefa."""
