@@ -36,6 +36,7 @@ from .logging_config import configure_logging
 
 from .notifications import NotificationManager
 from .extension_loader import carregar_extensoes
+from .ui.window_position import areas_dos_monitores, posicao_visivel
 from .lifecycle import LifecycleController
 from .tray import TrayController
 from .compact_mode import CompactModeController
@@ -860,17 +861,23 @@ class MarvinCompanion:
         saved_x = cfg.get("pos_x")
         saved_y = cfg.get("pos_y")
 
-        sx = (
-            saved_x
-            if isinstance(saved_x, int)
-            else sw - self.W - 20
+        # Posicao salva so vale se o MARVIN ainda aparece em algum
+        # monitor (resolucao/monitor podem ter mudado).
+        sx, sy = posicao_visivel(
+            saved_x,
+            saved_y,
+            self.W,
+            self.H,
+            areas_dos_monitores(self.root),
+            (sw - self.W - 20, sh - self.H - 60),
         )
 
-        sy = (
-            saved_y
-            if isinstance(saved_y, int)
-            else sh - self.H - 60
-        )
+        if (sx, sy) != (saved_x, saved_y) and saved_x is not None:
+            logger.info(
+                "Posicao salva (%s, %s) fora da tela; voltando para o canto.",
+                saved_x, saved_y,
+            )
+            cfg["pos_x"], cfg["pos_y"] = sx, sy
 
         self.root.geometry(f"{self.W}x{self.H}+{sx}+{sy}")
 

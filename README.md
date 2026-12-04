@@ -163,6 +163,18 @@ python -m pytest
 
 Os testes também rodam automaticamente no GitHub Actions a cada push e pull request.
 
+Testes de caixa-preta (abrem o MARVIN de verdade, numa pasta de usuário
+temporária, e conferem janelas, posições, skins e configurações salvas).
+No Windows eles abrem janelas na tela, por isso só rodam se pedir:
+
+```powershell
+$env:MARVIN_TESTES_GUI = "1"
+python -m pytest tests/caixa_preta
+```
+
+Cobertura: `python -m pytest --cov=marvin --cov=extensions`.
+Plano e resultados: [docs/plano_de_testes.md](docs/plano_de_testes.md).
+
 ---
 
 ## Gerando o executável e o instalador

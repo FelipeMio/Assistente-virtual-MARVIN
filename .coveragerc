@@ -1,0 +1,9 @@
+[run]
+source = marvin, extensions
+parallel = True
+concurrency = thread
+omit =
+    tests/*
+
+[report]
+skip_empty = True

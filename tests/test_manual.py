@@ -393,7 +393,7 @@ def _grifos(texto, consulta):
 
 
 def test_grifo_sem_acento_e_maiuscula():
-    texto = "Abra a Gestão e confira a GESTAO do Cslog."
+    texto = "Abra a Gestão e confira a GESTAO do sistema."
     assert _grifos(texto, "gestao") == ["Gestão", "GESTAO"]
 
 

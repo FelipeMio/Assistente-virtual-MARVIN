@@ -1,6 +1,7 @@
 import datetime
 import json
 import logging
+import math
 import time
 from pathlib import Path
 
@@ -33,7 +34,6 @@ CFG_DEFAULTS = {
     "ausencia_minutos": 10,
     "ultimo_resumo_dia": None,
     "frases_idle": [
-        "Clique com botao esquerdo para o menu.",
         "Clique com botao direito para o menu.",
     ],
     "frases_waiting": [
@@ -61,6 +61,52 @@ def _guardar_corrompido():
         return None
 
 
+# Valores numericos que a interface usa direto: se o config.json
+# vier com algo invalido (texto, vazio, fora da faixa), o MARVIN
+# abriria com erro. Aqui eles voltam para uma faixa segura.
+FAIXAS_NUMERICAS = {
+    "tamanho_normal": (int, 60, 120),
+    "tamanho_compacto": (int, 60, 120),
+    "opacidade": (float, 0.3, 1.0),
+}
+
+
+def _normalizar(cfg):
+    for chave, (tipo, minimo, maximo) in FAIXAS_NUMERICAS.items():
+        valor = cfg.get(chave)
+
+        try:
+            if isinstance(valor, bool):
+                raise TypeError(chave)
+            numero = float(valor)
+            if not math.isfinite(numero):
+                raise ValueError(chave)
+            numero = tipo(numero)
+        except (TypeError, ValueError):
+            if valor is not None:
+                logger.warning(
+                    "config.json: %s=%r invalido; usando %r.",
+                    chave, valor, CFG_DEFAULTS[chave],
+                )
+            numero = CFG_DEFAULTS[chave]
+
+        cfg[chave] = max(minimo, min(maximo, numero))
+
+    # Posicao: so numeros inteiros (ou nada = posicao padrao).
+    for chave in ("pos_x", "pos_y", "pos_compact_x", "pos_compact_y"):
+        valor = cfg.get(chave)
+        if (
+            isinstance(valor, bool)
+            or not isinstance(valor, (int, float))
+            or not math.isfinite(valor)
+        ):
+            cfg[chave] = None
+        else:
+            cfg[chave] = int(valor)
+
+    return cfg
+
+
 def load_cfg():
     if CFG_F.exists():
         try:
@@ -70,7 +116,7 @@ def load_cfg():
             if not isinstance(data, dict):
                 raise ValueError("config.json nao contem um objeto JSON")
 
-            return {**CFG_DEFAULTS, **data}
+            return _normalizar({**CFG_DEFAULTS, **data})
 
         except Exception:
             copia = _guardar_corrompido()

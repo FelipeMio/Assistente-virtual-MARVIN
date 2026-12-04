@@ -124,3 +124,84 @@ def position_near(
     window.geometry(
         f"+{px}+{py}"
     )
+
+def areas_dos_monitores(root):
+    """
+    Retangulos (esquerda, topo, direita, baixo) da area util de
+    cada monitor ligado. Fora do Windows: a tela inteira.
+    """
+    areas = []
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class MONITORINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.DWORD),
+                    ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD),
+                ]
+
+            user32 = ctypes.windll.user32
+
+            CALLBACK = ctypes.WINFUNCTYPE(
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.POINTER(wintypes.RECT),
+                ctypes.c_void_p,
+            )
+
+            def guardar(monitor, _dc, _rect, _dados):
+                info = MONITORINFO()
+                info.cbSize = ctypes.sizeof(MONITORINFO)
+                if user32.GetMonitorInfoW(
+                    ctypes.c_void_p(monitor), ctypes.byref(info)
+                ):
+                    w = info.rcWork
+                    areas.append((w.left, w.top, w.right, w.bottom))
+                return 1
+
+            user32.EnumDisplayMonitors(None, None, CALLBACK(guardar), 0)
+
+        except Exception:
+            areas = []
+
+        if not areas:
+            # Plano B: o retangulo que junta todos os monitores.
+            try:
+                import ctypes
+
+                m = ctypes.windll.user32.GetSystemMetrics
+                x, y = m(76), m(77)
+                areas = [(x, y, x + m(78), y + m(79))]
+            except Exception:
+                areas = []
+
+    if not areas:
+        areas = [(0, 0, root.winfo_screenwidth(), root.winfo_screenheight())]
+
+    return areas
+
+
+def posicao_visivel(x, y, largura, altura, areas, padrao):
+    """
+    Devolve (x, y) se a janela fica visivel o bastante em algum
+    monitor (pelo menos metade da largura e da altura); senao, a
+    posicao `padrao`. Evita o MARVIN "sumir" quando a posicao salva
+    era de um monitor que nao esta mais ligado ou de outra resolucao.
+    """
+    if not isinstance(x, int) or not isinstance(y, int):
+        return padrao
+
+    for esquerda, topo, direita, baixo in areas:
+        visivel_x = min(x + largura, direita) - max(x, esquerda)
+        visivel_y = min(y + altura, baixo) - max(y, topo)
+
+        if visivel_x >= largura // 2 and visivel_y >= altura // 2:
+            return x, y
+
+    return padrao

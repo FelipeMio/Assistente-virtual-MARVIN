@@ -9,7 +9,6 @@ from PIL import Image, ImageTk
 
 from ..config import save_cfg
 from ..sprites import (
-    SKIN_PADRAO,
     lista_skins,
     preparar_skin,
     quadros_de_previa,

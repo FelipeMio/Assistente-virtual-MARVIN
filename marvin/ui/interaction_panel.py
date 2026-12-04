@@ -62,6 +62,46 @@ if sys.platform == "win32":
             ]
 
 
+
+# Folga entre o painel e as bordas de cima/baixo da area util da
+# tela (sem a barra de tarefas): uma fracao da altura da tela,
+# para funcionar igual em qualquer resolucao.
+FOLGA_VERTICAL_FRACAO = 0.06
+FOLGA_VERTICAL_MIN = 16
+FOLGA_VERTICAL_MAX = 72
+
+
+def folga_vertical(mon_top, mon_bottom):
+    altura = max(0, mon_bottom - mon_top)
+    return max(
+        FOLGA_VERTICAL_MIN,
+        min(FOLGA_VERTICAL_MAX, int(altura * FOLGA_VERTICAL_FRACAO)),
+    )
+
+
+def posicao_vertical_do_painel(ry, altura_painel, mon_top, mon_bottom):
+    """
+    Y do painel que abre ao clicar no MARVIN.
+
+    Abre na altura do topo da janela do MARVIN (como antes), mas
+    nunca colado nas bordas da tela: quando o MARVIN esta la
+    embaixo, o painel sobe ate ficar a uma folga da barra de
+    tarefas. Se o painel for maior que a tela, fica preso dentro
+    dela.
+    """
+    desejado = ry + 15
+    folga = folga_vertical(mon_top, mon_bottom)
+
+    cima = mon_top + folga
+    baixo = mon_bottom - folga - altura_painel
+
+    if baixo < cima:
+        # Nao cabe com folga: so garante que fica na tela.
+        return max(mon_top, min(desejado, mon_bottom - altura_painel))
+
+    return max(cima, min(desejado, baixo))
+
+
 class InteractionPanel:
 
     WIDTH = 210
@@ -272,12 +312,11 @@ class InteractionPanel:
                 )
             )
 
-        py = max(
+        py = posicao_vertical_do_painel(
+            ry,
+            wh,
             mon_top,
-            min(
-                ry + 15,
-                mon_bottom - wh
-            )
+            mon_bottom,
         )
 
         self.win.geometry(

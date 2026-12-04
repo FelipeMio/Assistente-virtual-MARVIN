@@ -249,6 +249,10 @@ class InteractionActionController:
             return
 
 
+        # "<Destroy>" da janela tambem chega quando QUALQUER widget
+        # de dentro dela e destruido; so conta o fechamento do painel.
+        self._panel_win = panel.win
+
         panel.win.bind(
             "<Destroy>",
             self._panel_destroyed,
@@ -259,4 +263,14 @@ class InteractionActionController:
         self,
         event=None,
     ):
+        janela = getattr(self, "_panel_win", None)
+
+        if (
+            event is not None
+            and janela is not None
+            and getattr(event, "widget", janela) is not janela
+        ):
+            return
+
         self._panel_open = False
+        self._panel_win = None

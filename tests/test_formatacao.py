@@ -12,8 +12,8 @@ spec.loader.exec_module(fmt)
 
 
 def test_partes_negrito():
-    assert fmt.partes_negrito("Abra o **Cslog** e clique em **OK**.") == [
-        ("Abra o ", False), ("Cslog", True), (" e clique em ", False),
+    assert fmt.partes_negrito("Abra o **Setor** e clique em **OK**.") == [
+        ("Abra o ", False), ("Setor", True), (" e clique em ", False),
         ("OK", True), (".", False),
     ]
 
@@ -31,24 +31,24 @@ def test_sem_marcas():
 
 
 def test_alternar_poe_negrito():
-    texto = "Abra o Cslog agora"
+    texto = "Abra o Setor agora"
     novo, a, b = fmt.alternar_negrito(texto, 7, 12)
-    assert novo == "Abra o **Cslog** agora"
-    assert novo[a:b] == "Cslog"
+    assert novo == "Abra o **Setor** agora"
+    assert novo[a:b] == "Setor"
 
 
 def test_alternar_tira_negrito_selecionando_o_miolo():
-    texto = "Abra o **Cslog** agora"
+    texto = "Abra o **Setor** agora"
     novo, a, b = fmt.alternar_negrito(texto, 9, 14)
-    assert novo == "Abra o Cslog agora"
-    assert novo[a:b] == "Cslog"
+    assert novo == "Abra o Setor agora"
+    assert novo[a:b] == "Setor"
 
 
 def test_alternar_tira_negrito_selecionando_com_marcas():
-    texto = "Abra o **Cslog** agora"
+    texto = "Abra o **Setor** agora"
     novo, a, b = fmt.alternar_negrito(texto, 7, 16)
-    assert novo == "Abra o Cslog agora"
-    assert novo[a:b] == "Cslog"
+    assert novo == "Abra o Setor agora"
+    assert novo[a:b] == "Setor"
 
 
 def test_alternar_sem_selecao_insere_marcas():

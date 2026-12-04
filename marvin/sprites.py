@@ -212,19 +212,21 @@ def quadro_imagem_unica(imagem, tamanho):
 
     fracao_area, fracao_base = referencia_do_gato()
 
+    base = int(round(fracao_base * tamanho))
+
     area_alvo = fracao_area * tamanho * tamanho
     escala = math.sqrt(area_alvo / float(visivel.width * visivel.height))
     escala = min(
         escala,
         tamanho / float(visivel.width),
-        tamanho / float(visivel.height),
+        # altura: o quadro menos a "linha do chao", igual ao gato
+        (tamanho - base) / float(visivel.height),
     )
 
     largura = max(1, int(round(visivel.width * escala)))
     altura = max(1, int(round(visivel.height * escala)))
     figura = visivel.resize((largura, altura), Image.Resampling.LANCZOS)
 
-    base = int(round(fracao_base * tamanho))
     topo = max(0, tamanho - base - altura)
 
     quadro = Image.new("RGBA", (tamanho, tamanho), (0, 0, 0, 0))
