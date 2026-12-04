@@ -14,6 +14,7 @@ from marvin.config import load_cfg
 from marvin.theme import get_modern_palette
 
 from .busca import buscar, termos_da_consulta, trechos_para_grifar
+from .formatacao import partes_negrito, sem_marcas
 from .rolagem import Roda
 from .indice import PASTA_IMAGENS, carregar_manuais, registros_de_busca
 
@@ -408,7 +409,7 @@ class JanelaManual:
                 continue
 
             cartao, rotulo, manual = item
-            texto = trecho or manual.get("resumo", "")
+            texto = trecho or sem_marcas(manual.get("resumo", ""))
 
             if rotulo.cget("text") != texto:
                 rotulo.configure(text=texto)
@@ -442,7 +443,7 @@ class JanelaManual:
         ]
 
         trecho = ctk.CTkLabel(
-            cartao, text=manual.get("resumo", ""), text_color=c["dim"],
+            cartao, text=sem_marcas(manual.get("resumo", "")), text_color=c["dim"],
             font=_fonte(10), anchor="w", justify="left",
             wraplength=self.LARGURA_LISTA - 60,
         )
@@ -478,7 +479,7 @@ class JanelaManual:
     def mostrar(self, manual, rolar_ate_grifo=True):
         self._manual = manual
 
-        self.titulo.configure(text=manual["titulo"])
+        self.titulo.configure(text=sem_marcas(manual["titulo"]))
 
         meta = manual.get("grupo") or ""
         if manual.get("pagina"):
@@ -571,7 +572,7 @@ class JanelaManual:
         if m.get("quando"):
             self._add(
                 ctk.CTkLabel(
-                    self.corpo, text=f"  Quando: {m['quando']}  ",
+                    self.corpo, text=f"  Quando: {sem_marcas(m['quando'])}  ",
                     fg_color=c.get("medium_bg", c["surface"]),
                     text_color=c.get("medium_fg", c["text"]),
                     corner_radius=6, font=_fonte(11, "bold"),
@@ -690,7 +691,13 @@ class JanelaManual:
             cursor="arrow", takefocus=0, insertwidth=0,
             selectbackground=c["hover"], exportselection=True,
         )
-        t.insert("1.0", str(texto or ""))
+        # Negrito (**assim**): as marcas somem, o trecho fica em negrito.
+        t.tag_configure("negrito", font=self._fonte_tk(tamanho, "bold", inclinada))
+
+        for trecho, negrito in partes_negrito(texto):
+            t.insert("end", trecho, ("negrito",) if negrito else ())
+
+        # Criado depois do negrito: o grifo fica por cima.
         t.tag_configure("grifo", background=GRIFO_FUNDO, foreground=GRIFO_TEXTO)
         t.configure(state="disabled")
 

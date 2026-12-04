@@ -12,6 +12,7 @@ from PIL import Image, ImageTk
 
 from .edicao import limpar_manual, salvar_imagem, salvar_manual
 from .indice import PASTA_IMAGENS
+from .formatacao import alternar_negrito
 from .rolagem import Roda
 
 
@@ -48,6 +49,7 @@ class EditorManual:
 
         self._widgets = {}
         self._miniaturas = []
+        self._foco = None
         self._fontes_tk = {}
         self._geracao = 0
         self._area = None
@@ -117,17 +119,34 @@ class EditorManual:
         topo = ctk.CTkFrame(self.win, fg_color="transparent")
         topo.grid(row=0, column=0, sticky="ew", padx=22, pady=(16, 6))
 
+        topo.grid_columnconfigure(0, weight=1)
+
         ctk.CTkLabel(
             topo, text="✎  Editar tarefa", text_color=c["text"],
             font=f(17, "bold"), anchor="w",
-        ).pack(fill="x")
+        ).grid(row=0, column=0, sticky="ew")
 
         ctk.CTkLabel(
             topo,
             text="Altere o texto, mude a ordem dos passos ou troque os prints. "
                  "Nada muda até você clicar em Salvar.",
             text_color=c["dim"], font=f(11), anchor="w",
-        ).pack(fill="x")
+        ).grid(row=1, column=0, sticky="ew")
+
+        # Negrito: age no campo onde o cursor estava.
+        ctk.CTkButton(
+            topo, text="B  Negrito", width=104, height=32, corner_radius=8,
+            fg_color="transparent", border_width=1, border_color=c["border"],
+            hover_color=c["hover"], text_color=c["text"],
+            font=f(12, "bold"), command=lambda: self._negrito(self._foco),
+        ).grid(row=0, column=1, rowspan=2, sticky="e", padx=(8, 0))
+
+        ctk.CTkLabel(
+            topo,
+            text="Selecione o texto e clique em Negrito (ou Ctrl+B). "
+                 "No editor aparece como **assim**.",
+            text_color=c["dim"], font=f(10), anchor="w",
+        ).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
         self.corpo = ctk.CTkScrollableFrame(
             self.win, fg_color=c["card"], corner_radius=12,
@@ -207,8 +226,112 @@ class EditorManual:
 
         t.bind("<KeyRelease>", lambda e, w=t: self._ajustar_altura(w), add="+")
         self._roda.ligar(t)
+        self._ligar_negrito(t)
         self.win.after(80, lambda w=t: self._ajustar_altura(w))
         return t
+
+    # ---------------------------------------------------------
+    # Negrito (**assim**)
+    # ---------------------------------------------------------
+
+    def _ligar_negrito(self, campo):
+        interno = getattr(campo, "_textbox", None) or getattr(campo, "_entry", None)
+
+        if interno is None:
+            return
+
+        interno.bind("<FocusIn>", lambda e: setattr(self, "_foco", campo), add="+")
+        interno.bind("<Control-b>", lambda e: self._negrito(campo) or "break")
+        interno.bind("<Control-B>", lambda e: self._negrito(campo) or "break")
+
+        if hasattr(campo, "_textbox"):
+            interno.tag_configure("negrito", font=self._fonte_tk(12, "bold"))
+            interno.tag_configure("marca", foreground=self.c["dim"])
+            interno.bind("<KeyRelease>", lambda e: self._colorir(campo), add="+")
+            self.win.after(90, lambda: self._colorir(campo))
+
+    def _colorir(self, caixa):
+        """Mostra em negrito o que esta entre ** no editor."""
+        try:
+            t = caixa._textbox
+            t.tag_remove("negrito", "1.0", "end")
+            t.tag_remove("marca", "1.0", "end")
+
+            texto = t.get("1.0", "end-1c")
+            pos = 0
+
+            while True:
+                a = texto.find("**", pos)
+                if a < 0:
+                    break
+                b = texto.find("**", a + 2)
+                if b < 0:
+                    break
+
+                t.tag_add("marca", f"1.0+{a}c", f"1.0+{a + 2}c")
+                t.tag_add("negrito", f"1.0+{a + 2}c", f"1.0+{b}c")
+                t.tag_add("marca", f"1.0+{b}c", f"1.0+{b + 2}c")
+                pos = b + 2
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _negrito(self, campo):
+        if campo is None:
+            messagebox.showinfo(
+                "Negrito",
+                "Clique no texto que quer mudar, selecione as palavras "
+                "e clique em Negrito de novo.",
+                parent=self.win,
+            )
+            return
+
+        try:
+            if hasattr(campo, "_textbox"):
+                t = campo._textbox
+                texto = t.get("1.0", "end-1c")
+
+                if t.tag_ranges("sel"):
+                    ini = len(t.get("1.0", "sel.first"))
+                    fim = len(t.get("1.0", "sel.last"))
+                else:
+                    ini = fim = len(t.get("1.0", "insert"))
+
+                novo, a, b = alternar_negrito(texto, ini, fim)
+
+                t.delete("1.0", "end")
+                t.insert("1.0", novo)
+                t.tag_remove("sel", "1.0", "end")
+                if a != b:
+                    t.tag_add("sel", f"1.0+{a}c", f"1.0+{b}c")
+                t.mark_set("insert", f"1.0+{b}c")
+                t.focus_set()
+                self._colorir(campo)
+                self._ajustar_altura(campo)
+
+            else:
+                if getattr(campo, "_placeholder_text_active", False):
+                    campo._deactivate_placeholder()
+
+                e = campo._entry
+                texto = e.get()
+
+                if e.selection_present():
+                    ini, fim = e.index("sel.first"), e.index("sel.last")
+                else:
+                    ini = fim = e.index("insert")
+
+                novo, a, b = alternar_negrito(texto, ini, fim)
+
+                e.delete(0, "end")
+                e.insert(0, novo)
+                e.selection_clear()
+                if a != b:
+                    e.selection_range(a, b)
+                e.icursor(b)
+                e.focus_set()
+
+        except (tk.TclError, AttributeError):
+            pass
 
     def _ajustar_altura(self, caixa):
         try:
@@ -492,6 +615,7 @@ class EditorManual:
         if passo.get("nota"):
             nota.insert(0, passo["nota"])
         nota.grid(row=1, column=1, sticky="ew", pady=(4, 0))
+        self._ligar_negrito(nota)
 
         # Query: aparece quando o passo ja tem uma, ou depois de
         # clicar em "+ Query".

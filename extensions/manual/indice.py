@@ -95,7 +95,8 @@ def texto_do_manual(manual):
 
     linhas.extend(str(o) for o in manual.get("observacoes") or [])
 
-    return "\n".join(l for l in linhas if l.strip())
+    # Sem as marcas de negrito (**): nao atrapalham busca nem trecho.
+    return "\n".join(l for l in linhas if l.strip()).replace("**", "")
 
 
 def registros_de_busca(dados):
