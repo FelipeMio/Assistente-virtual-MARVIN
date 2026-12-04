@@ -1,5 +1,6 @@
 """Janela "Trocar skin": previa com setas, como escolher personagem num jogo."""
 
+import logging
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
@@ -17,6 +18,8 @@ from ..sprites import (
 from ..theme import get_modern_palette
 from .branding import round_window, title_icon
 
+
+logger = logging.getLogger("marvin.skins")
 
 LADO_PREVIA = 220
 PISCAR_A_CADA_MS = 2600
@@ -270,26 +273,33 @@ class TrocarSkinWindow:
         skin_id, nome = self.skins[self.indice]
 
         if skin_id == skin_configurada(self.cfg):
+            # Ja e a skin em uso: so fecha a janela.
+            self.fechar()
             return
 
         self.cfg["skin"] = skin_id
         self.cfg.pop("personagem", None)
         save_cfg(self.cfg)
 
+        # Fecha a selecao antes de aplicar: a previa sai da tela
+        # antes do MARVIN recarregar com a skin nova.
+        self.fechar()
+
         try:
             self.comp._reload_sprites()
         except Exception:
-            pass
+            logger.exception("Erro ao aplicar a skin.")
 
         if callable(self.ao_trocar):
-            self.ao_trocar(skin_id, nome)
+            try:
+                self.ao_trocar(skin_id, nome)
+            except Exception:
+                logger.exception("Erro ao atualizar as Configuracoes.")
 
         try:
             self.comp.say(f"Skin trocada: {nome}!", "talking", 2500)
         except Exception:
             pass
-
-        self._mostrar()
 
     def adicionar(self):
         caminho = filedialog.askopenfilename(

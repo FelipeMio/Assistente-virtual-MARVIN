@@ -1,4 +1,6 @@
+import json
 import logging
+import math
 
 from pathlib import Path
 
@@ -21,6 +23,11 @@ logger = logging.getLogger(
 #     (idle/01.png, alert/01.png, compact/01.png...): skin
 #     animada completa. Estado que faltar usa o idle.
 # Em config.json: "skin" = "gato" ou o nome do arquivo/pasta.
+#
+# Nome curto opcional (aparece nas Configuracoes, ex.: "Tamanho
+# do ..."): %USERPROFILE%\.marvin\skins\nomes.json com
+#   {"arquivo.png": "Nome"}
+# Sem ele, o nome e o do arquivo sem a extensao.
 # ============================================================
 
 PASTA_SKINS = Path.home() / ".marvin" / "skins"
@@ -28,10 +35,32 @@ SKIN_PADRAO = "gato"
 ASSETS_GATO = Path(__file__).resolve().parent / "assets" / "marvin"
 
 
+NOME_DO_GATO = "MARVIN"
+
+
+def _nomes_da_pasta(pasta):
+    """Nomes curtos definidos em nomes.json (se existir)."""
+    try:
+        with open(Path(pasta) / "nomes.json", encoding="utf-8") as f:
+            nomes = json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+    if not isinstance(nomes, dict):
+        return {}
+
+    return {
+        str(k): str(v).strip()
+        for k, v in nomes.items()
+        if str(v).strip()
+    }
+
+
 def lista_skins(pasta=None):
     """[(id, nome)] com o gato primeiro e depois as skins da pasta."""
     pasta = Path(pasta) if pasta else PASTA_SKINS
-    lista = [(SKIN_PADRAO, "MARVIN (gato)")]
+    nomes = _nomes_da_pasta(pasta)
+    lista = [(SKIN_PADRAO, f"{NOME_DO_GATO} (gato)")]
 
     try:
         itens = sorted(pasta.iterdir(), key=lambda a: a.name.lower())
@@ -40,11 +69,23 @@ def lista_skins(pasta=None):
 
     for item in itens:
         if item.is_dir() and (item / "idle" / "01.png").exists():
-            lista.append((item.name, item.name))
+            lista.append((item.name, nomes.get(item.name, item.name)))
         elif item.is_file() and item.suffix.lower() == ".png":
-            lista.append((item.name, item.stem))
+            lista.append((item.name, nomes.get(item.name, item.stem)))
 
     return lista
+
+
+def nome_curto_da_skin(skin_id, pasta=None):
+    """Nome do que aparece na tela: "MARVIN" (gato) ou o nome da skin."""
+    if not skin_id or skin_id == SKIN_PADRAO:
+        return NOME_DO_GATO
+
+    for sid, nome in lista_skins(pasta):
+        if sid == skin_id:
+            return nome
+
+    return NOME_DO_GATO
 
 
 def skin_configurada(config):
@@ -118,17 +159,76 @@ def area_opaca(imagem, limite=24):
     ).getbbox()
 
 
+_referencia_do_gato = None
+
+
+def referencia_do_gato():
+    """
+    Quanto do quadro o gato realmente ocupa (sem a margem
+    transparente), medido no desenho idle/01.png:
+    (area visivel / area do quadro, margem de baixo / lado).
+
+    E a regua de tamanho das skins de imagem: no mesmo percentual,
+    a parte visivel da skin ocupa a mesma area que o gato.
+    """
+    global _referencia_do_gato
+
+    if _referencia_do_gato is None:
+        area, base = 0.49, 0.015  # caso o desenho nao abra
+
+        try:
+            with Image.open(ASSETS_GATO / "idle" / "01.png") as img:
+                gato = img.convert("RGBA")
+
+            caixa = area_opaca(gato)
+            if caixa:
+                lado_w, lado_h = gato.size
+                area = (
+                    (caixa[2] - caixa[0]) * (caixa[3] - caixa[1])
+                ) / float(lado_w * lado_h)
+                base = (lado_h - caixa[3]) / float(lado_h)
+        except Exception:
+            logger.exception("Nao consegui medir o desenho do gato.")
+
+        _referencia_do_gato = (area, base)
+
+    return _referencia_do_gato
+
+
 def quadro_imagem_unica(imagem, tamanho):
-    """A imagem inteira dentro do quadro quadrado do MARVIN, apoiada embaixo."""
+    """
+    A skin de imagem no quadro quadrado do MARVIN (lado `tamanho`,
+    o mesmo do gato), apoiada embaixo.
+
+    A margem transparente da imagem e ignorada na medida: a parte
+    visivel e ajustada para ocupar a mesma area que o gato ocupa no
+    mesmo percentual, sem passar da largura/altura do quadro. Assim
+    o mesmo percentual da o mesmo tamanho visual em qualquer skin.
+    """
     imagem = imagem.convert("RGBA")
-    figura = _caber(imagem, tamanho, tamanho)
+
+    caixa = area_opaca(imagem)
+    visivel = imagem.crop(caixa) if caixa else imagem
+
+    fracao_area, fracao_base = referencia_do_gato()
+
+    area_alvo = fracao_area * tamanho * tamanho
+    escala = math.sqrt(area_alvo / float(visivel.width * visivel.height))
+    escala = min(
+        escala,
+        tamanho / float(visivel.width),
+        tamanho / float(visivel.height),
+    )
+
+    largura = max(1, int(round(visivel.width * escala)))
+    altura = max(1, int(round(visivel.height * escala)))
+    figura = visivel.resize((largura, altura), Image.Resampling.LANCZOS)
+
+    base = int(round(fracao_base * tamanho))
+    topo = max(0, tamanho - base - altura)
 
     quadro = Image.new("RGBA", (tamanho, tamanho), (0, 0, 0, 0))
-    quadro.paste(
-        figura,
-        ((tamanho - figura.width) // 2, tamanho - figura.height),
-        figura,
-    )
+    quadro.paste(figura, ((tamanho - largura) // 2, topo), figura)
     return quadro
 
 

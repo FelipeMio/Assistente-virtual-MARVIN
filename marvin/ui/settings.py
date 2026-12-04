@@ -21,9 +21,34 @@ warnings.filterwarnings(
 )
 
 from ..config import save_cfg
+
+# Imagens da previa que sairam da tela: ficam guardadas uns
+# segundos antes de serem apagadas. No Windows, apagar a imagem
+# enquanto o Tk ainda redesenha/fecha o rotulo derruba o MARVIN
+# sem mensagem (acontecia ao salvar depois de mexer no tamanho).
+_IMAGENS_EM_ESPERA = []
+
+
+def _descartar_depois(root, foto, ms=5000):
+    if foto is None:
+        return
+
+    _IMAGENS_EM_ESPERA.append(foto)
+
+    def soltar():
+        try:
+            _IMAGENS_EM_ESPERA.remove(foto)
+        except ValueError:
+            pass
+
+    try:
+        root.after(ms, soltar)
+    except Exception:
+        pass
 from ..sprites import (
     imagem_normal_da_skin,
     lista_skins,
+    nome_curto_da_skin,
     raiz_da_skin,
     skin_configurada,
     skin_tem_compacto,
@@ -128,7 +153,7 @@ class SettingsWindow:
 
         self.win.bind(
             "<Escape>",
-            lambda e: self.win.destroy()
+            lambda e: self._fechar_janela()
         )
 
     # ==========================================================
@@ -281,7 +306,7 @@ class SettingsWindow:
             pady=(0, 7)
         )
 
-        ctk.CTkLabel(
+        titulo_label = ctk.CTkLabel(
             top,
             text=titulo,
             text_color=self.colors["text"],
@@ -291,7 +316,9 @@ class SettingsWindow:
                 size=12,
                 weight="bold"
             )
-        ).pack(
+        )
+
+        titulo_label.pack(
             side="left"
         )
 
@@ -334,6 +361,9 @@ class SettingsWindow:
         slider.pack(
             fill="x"
         )
+
+        # Para trocar o titulo depois (ex.: nome da skin).
+        slider.titulo_label = titulo_label
 
         # CustomTkinter nao rola o CTkScrollableFrame quando
         # o cursor esta sobre um CTkSlider.
@@ -468,7 +498,25 @@ class SettingsWindow:
         except Exception:
             pass
 
+        _descartar_depois(self.comp.root, self._size_preview_photo)
         self._size_preview_photo = None
+
+    def _fechar_janela(self):
+        """Fecha as Configuracoes tirando antes a imagem da previa."""
+        try:
+            self._soltar_imagem_previa()
+        except Exception:
+            pass
+
+        try:
+            self.win.grab_release()
+        except Exception:
+            pass
+
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
 
 
     def _update_size_preview(
@@ -691,6 +739,9 @@ class SettingsWindow:
             # ==================================================
             # MOSTRA A IMAGEM
             # ==================================================
+
+            # A imagem anterior so e apagada depois de sair da tela.
+            _descartar_depois(self.comp.root, self._size_preview_photo)
 
             self._size_preview_photo = (
                 ImageTk.PhotoImage(
@@ -928,7 +979,7 @@ class SettingsWindow:
                 size=17,
                 weight="bold"
             ),
-            command=self.win.destroy
+            command=self._fechar_janela
         )
 
         fechar.pack(
@@ -1277,7 +1328,7 @@ class SettingsWindow:
 
         self.size_normal_slider = self._slider_block(
             body,
-            "Tamanho do MARVIN",
+            self._titulo_do_tamanho(),
             self.v_size_normal,
             60,
             120,
@@ -1920,7 +1971,7 @@ class SettingsWindow:
 
         try:
             self.win.unbind("<KeyPress>")
-            self.win.bind("<Escape>", lambda e: self.win.destroy())
+            self.win.bind("<Escape>", lambda e: self._fechar_janela())
         except Exception:
             pass
 
@@ -2025,15 +2076,28 @@ class SettingsWindow:
             != self.cfg["tema"]
         )
 
-        startup_ok = self._set_startup_enabled(
-            self.v_startup.get()
-        )
+        # So mexe na pasta Inicializar do Windows se a opcao mudou
+        # (o antivirus da empresa derruba quem grava ali).
+        startup_ok = True
+        try:
+            mudou = bool(self.v_startup.get()) != bool(self._startup_enabled())
+        except Exception:
+            mudou = True
+
+        if mudou:
+            startup_ok = self._set_startup_enabled(
+                self.v_startup.get()
+            )
 
         if not startup_ok:
             messagebox.showwarning(
                 "MARVIN",
                 "Nao foi possivel alterar a inicializacao com o Windows."
             )
+
+        # Fecha a janela ANTES de recarregar o MARVIN: assim a
+        # previa sai da tela antes das imagens novas entrarem.
+        self._fechar_janela()
 
         self.comp._reload_sprites()
 
@@ -2059,8 +2123,6 @@ class SettingsWindow:
             "talking",
             2500
         )
-
-        self.win.destroy()
 
     def _atualizar_compacto_da_skin(self):
         tem = skin_tem_compacto(skin_configurada(self.cfg))
@@ -2089,8 +2151,18 @@ class SettingsWindow:
         )
         return f"Em uso: {nome}"
 
+    def _titulo_do_tamanho(self):
+        return f"Tamanho do {nome_curto_da_skin(skin_configurada(self.cfg))}"
+
     def _skin_trocada(self):
         self.skin_nome.configure(text=self._nome_da_skin())
+
+        try:
+            self.size_normal_slider.titulo_label.configure(
+                text=self._titulo_do_tamanho()
+            )
+        except (AttributeError, tk.TclError):
+            pass
         self._atualizar_compacto_da_skin()
 
         try:
@@ -2117,4 +2189,4 @@ class SettingsWindow:
             2500
         )
 
-        self.win.destroy()
+        self._fechar_janela()

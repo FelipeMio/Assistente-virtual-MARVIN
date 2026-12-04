@@ -146,6 +146,34 @@ def _startup_enabled():
     )
 
 
+def _gravar_inicializacao(arquivo, conteudo):
+    """
+    So grava o MARVIN.cmd na pasta Inicializar se ele mudou.
+
+    Antivirus/seguranca corporativa costumam encerrar na hora o
+    programa que escreve na pasta Inicializar do Windows (parece
+    virus se instalando). Antes, todo "Salvar alteracoes" regravava
+    o arquivo e o MARVIN era derrubado sem nenhuma mensagem.
+    """
+    try:
+        if arquivo.exists() and arquivo.read_text(encoding="utf-8") == conteudo:
+            return
+    except Exception:
+        pass
+
+    logger.info("Gravando inicializacao com o Windows: %s", arquivo)
+
+    arquivo.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    arquivo.write_text(
+        conteudo,
+        encoding="utf-8"
+    )
+
+
 def _set_startup_enabled(enabled):
     """
     Cria ou remove o atalho de inicializacao
@@ -168,15 +196,7 @@ def _set_startup_enabled(enabled):
                 f'start "" "{exe}"\n'
             )
 
-            arquivo.parent.mkdir(
-                parents=True,
-                exist_ok=True
-            )
-
-            arquivo.write_text(
-                conteudo,
-                encoding="utf-8"
-            )
+            _gravar_inicializacao(arquivo, conteudo)
 
         elif enabled:
             # Estrutura:
@@ -207,15 +227,7 @@ def _set_startup_enabled(enabled):
                 f'start "" "{pythonw}" -m marvin.main\n'
             )
 
-            arquivo.parent.mkdir(
-                parents=True,
-                exist_ok=True
-            )
-
-            arquivo.write_text(
-                conteudo,
-                encoding="utf-8"
-            )
+            _gravar_inicializacao(arquivo, conteudo)
 
         else:
             if arquivo.exists():
@@ -812,6 +824,23 @@ class MarvinCompanion:
                 exc_info=(exc, val, tb),
             )
         )
+
+        # Diagnostico: se a janela principal for fechada, registra
+        # de onde veio (para achar fechamentos "do nada").
+        _destruir_original = self.root.destroy
+
+        def _destruir_com_registro():
+            import traceback
+
+            logger.info(
+                "Janela principal fechada. Origem:\n%s",
+                "".join(traceback.format_stack(limit=12)),
+            )
+            _destruir_original()
+
+        self.root.destroy = _destruir_com_registro
+
+        self._ligar_coleta_na_thread_principal()
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.config(bg=TK)
@@ -1532,6 +1561,7 @@ class MarvinCompanion:
         if (
             getattr(self, "_compact", None) is not None
             and not self._tem_compacto()
+            and (self._compact_enabled or self._compact_mode)
         ):
             if self._compact_mode:
                 try:
@@ -1541,10 +1571,68 @@ class MarvinCompanion:
 
             self._compact_enabled = False
 
+        # O menu da bandeja so muda se a skin trocou de "tem
+        # compacto" para "nao tem" (ou o contrario).
+        tem = self._tem_compacto()
+        if tem != getattr(self, "_menu_tem_compacto", tem):
+            try:
+                self._tray.update_menu()
+            except Exception:
+                logger.exception("Erro ao atualizar o menu da bandeja.")
+        self._menu_tem_compacto = tem
+
+        # As imagens antigas sao liberadas aqui, na thread da
+        # interface (depois que a janela de configuracoes fechar).
         try:
-            self._tray.update_menu()
-        except Exception:
+            self.root.after(400, self._coletar_memoria_agora)
+        except tk.TclError:
             pass
+
+    # ── Coleta de memoria ──────────────────────────────────────────────────
+    #
+    # Imagens do Tk (PhotoImage) so podem ser apagadas pela thread
+    # da interface. A coleta automatica do Python pode rodar em
+    # qualquer thread (monitor do Telegram, bandeja...) e, se ela
+    # apagar uma imagem antiga (ex.: depois de trocar o tamanho ou a
+    # skin), o Windows derruba o processo sem mensagem nenhuma.
+    # Por isso a coleta automatica fica desligada e roda aqui, sempre
+    # na thread principal.
+
+    COLETA_RAPIDA_MS = 5_000
+    COLETA_COMPLETA_A_CADA = 12  # 12 x 5 s = 1 min
+
+    def _ligar_coleta_na_thread_principal(self):
+        import gc
+
+        gc.disable()
+        self._coletas = 0
+        self.root.after(self.COLETA_RAPIDA_MS, self._coletar_memoria)
+
+    def _coletar_memoria(self):
+        import gc
+
+        try:
+            self._coletas += 1
+            if self._coletas >= self.COLETA_COMPLETA_A_CADA:
+                self._coletas = 0
+                gc.collect()
+            else:
+                gc.collect(0)
+        except Exception:
+            logger.exception("Erro na coleta de memoria.")
+
+        try:
+            self.root.after(self.COLETA_RAPIDA_MS, self._coletar_memoria)
+        except tk.TclError:
+            pass
+
+    def _coletar_memoria_agora(self):
+        import gc
+
+        try:
+            gc.collect()
+        except Exception:
+            logger.exception("Erro na coleta de memoria.")
 
     # ── Area de toque (skins de imagem) ────────────────────────────────────
     #
@@ -2316,7 +2404,13 @@ class MarvinCompanion:
 
 
     def run(self):
-        self.root.mainloop()
+        try:
+            self.root.mainloop()
+        except BaseException:
+            logger.exception("O MARVIN parou com erro.")
+            raise
+        finally:
+            logger.info("MARVIN encerrado.")
 
 # =============================================================================
 if __name__ == "__main__":
@@ -2334,7 +2428,30 @@ if __name__ == "__main__":
         _arquivo_travamento = open(
             _pasta_logs / "travamentos.log", "a", encoding="utf-8",
         )
-        faulthandler.enable(_arquivo_travamento)
+        _arquivo_travamento.write(
+            f"\n=== MARVIN iniciado {datetime.datetime.now():%d/%m %H:%M:%S} ===\n"
+        )
+        _arquivo_travamento.flush()
+        faulthandler.enable(_arquivo_travamento, all_threads=True)
+
+        # Mensagens de erro do proprio Tcl/Tk (em C) tambem vao
+        # para este arquivo, em vez de sumirem com o terminal.
+        try:
+            os.dup2(_arquivo_travamento.fileno(), 2)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+    # Erros em outras linhas de execucao (bandeja, monitores)
+    # tambem vao para o log.
+    try:
+        import threading
+
+        threading.excepthook = lambda a: logger.error(
+            "Erro na thread %s", getattr(a.thread, "name", "?"),
+            exc_info=(a.exc_type, a.exc_value, a.exc_traceback),
+        )
     except Exception:
         pass
 
