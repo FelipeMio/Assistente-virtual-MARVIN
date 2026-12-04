@@ -1,6 +1,7 @@
 """Janela para editar o manual de uma tarefa (aberta pelo lapis)."""
 
 import copy
+import time
 import logging
 import tkinter as tk
 import tkinter.font as tkfont
@@ -52,6 +53,7 @@ class EditorManual:
         self._foco = None
         self._fontes_tk = {}
         self._geracao = 0
+        self._construindo = False
         self._area = None
         self._cartoes = []
         self._linhas = []
@@ -143,8 +145,8 @@ class EditorManual:
 
         ctk.CTkLabel(
             topo,
-            text="Selecione o texto e clique em Negrito (ou Ctrl+B). "
-                 "No editor aparece como **assim**.",
+            text="Negrito: selecione o texto e clique em Negrito (ou Ctrl+B).   "
+                 "Passo novo no meio: \"+ abaixo\" no passo de cima.",
             text_color=c["dim"], font=f(10), anchor="w",
         ).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
@@ -467,21 +469,44 @@ class EditorManual:
         destino = rolagem if manter_rolagem else 0
         self._construir_etapas(0, self._geracao, destino)
 
+    # Tempo maximo de cada fatia de desenho: entre uma fatia e outra
+    # a janela atende a roda do mouse, cliques e digitacao.
+    FATIA_MS = 25
+
     def _construir_etapas(self, i, geracao, rolagem):
-        if geracao != self._geracao or not self.existe():
-            return
+        """Desenha as etapas aos poucos, passo a passo."""
+        self._construindo = True
 
-        total = len(self.m["etapas"])
+        def tudo():
+            for k in range(len(self.m["etapas"])):
+                yield from self._etapa_gen(k)
 
-        if i < total:
-            self._etapa(i)
-            self.win.after(1, lambda: self._construir_etapas(i + 1, geracao, rolagem))
-            return
+        fila = tudo()
 
-        try:
-            self.corpo._parent_canvas.yview_moveto(rolagem)
-        except Exception:
-            pass
+        def fatia():
+            if geracao != self._geracao or not self.existe():
+                return
+
+            limite = time.perf_counter() + self.FATIA_MS / 1000
+
+            try:
+                while time.perf_counter() < limite:
+                    next(fila)
+            except StopIteration:
+                self._construindo = False
+
+                # So volta a posicao quando foi um redesenho; na
+                # abertura nao mexe (a pessoa pode ja ter rolado).
+                if rolagem:
+                    try:
+                        self.corpo._parent_canvas.yview_moveto(rolagem)
+                    except Exception:
+                        pass
+                return
+
+            self.win.after(1, fatia)
+
+        fatia()
 
     def _inicio_da_etapa(self, i):
         return sum(len(e.get("passos") or []) for e in self.m["etapas"][:i])
@@ -497,6 +522,13 @@ class EditorManual:
                     pass
 
     def _etapa(self, i, antes=None):
+        """Desenha a etapa inteira de uma vez (redesenhos pontuais)."""
+        cartao = None
+        for cartao in self._etapa_gen(i, antes):
+            pass
+        return self._cartoes[i]
+
+    def _etapa_gen(self, i, antes=None):
         c = self.c
         etapa = self.m["etapas"][i]
         total = len(self.m["etapas"])
@@ -541,18 +573,22 @@ class EditorManual:
         passos = etapa.setdefault("passos", [])
         numero = self._inicio_da_etapa(i)
 
+        mais = self._leve(
+            cartao, "+  Passo no fim", lambda: self._novo_passo(i),
+        )
+        mais.pack(anchor="w", padx=46, pady=(4, 12))
+
+        yield cartao
+
         for j, passo in enumerate(passos):
             numero += 1
-            linha, reg, rotulo = self._passo(cartao, i, j, passo, numero, len(passos))
+            linha, reg, rotulo = self._passo(
+                cartao, i, j, passo, numero, len(passos), antes=mais,
+            )
             registro["passos"].append(reg)
             self._linhas[i].append(linha)
             self._numeros[i].append(rotulo)
-
-        self._leve(
-            cartao, "+  Passo", lambda: self._novo_passo(i),
-        ).pack(anchor="w", padx=46, pady=(4, 12))
-
-        return cartao
+            yield cartao
 
     def _refazer_etapa(self, i):
         """Redesenha so a etapa i (no mesmo lugar)."""
@@ -601,6 +637,7 @@ class EditorManual:
         botoes = [
             ("↑", lambda: self._mover_passo(i, j, -1), j > 0),
             ("↓", lambda: self._mover_passo(i, j, 1), j < total - 1),
+            ("+ abaixo", lambda: self._inserir_passo(i, j + 1), True),
             ("✕", lambda: self._remover_passo(i, j), True),
         ]
         for col, (txt, cmd, ativo) in enumerate(botoes):
@@ -761,7 +798,9 @@ class EditorManual:
     # ---------------------------------------------------------
 
     def _desenhado(self):
-        return all(r is not None for r in self._widgets.get("etapas") or [])
+        return not self._construindo and all(
+            r is not None for r in self._widgets.get("etapas") or []
+        )
 
     def _alterar(self, funcao):
         self._colher()
@@ -820,7 +859,20 @@ class EditorManual:
         self._alterar(lambda e: e.pop(i))
 
     def _novo_passo(self, i):
-        self._na_etapa(i, lambda p: p.append({"texto": ""}))
+        self._inserir_passo(i, len(self.m["etapas"][i]["passos"]))
+
+    def _inserir_passo(self, i, j):
+        """Passo novo na posicao j (os de baixo descem um numero)."""
+        if not self._desenhado():
+            return
+
+        self._na_etapa(i, lambda p: p.insert(j, {"texto": ""}))
+
+        try:
+            caixa = self._widgets["etapas"][i]["passos"][j]["texto"]
+            self.win.after(30, caixa.focus_set)
+        except (IndexError, KeyError, TypeError):
+            pass
 
     def _mover_passo(self, i, j, d):
         if not self._desenhado():
