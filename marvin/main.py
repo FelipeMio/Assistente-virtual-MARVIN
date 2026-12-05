@@ -39,12 +39,13 @@ from .extension_loader import carregar_extensoes
 from .ui.window_position import areas_dos_monitores, posicao_visivel
 from .lifecycle import LifecycleController
 from .tray import TrayController
-from .compact_mode import CompactModeController
-from .sprites import SpriteLoader
-from .sprite_renderer import SpriteRenderer
-from .bubble import BubbleRenderer
-from .mouse_interaction import MouseInteractionController
-from .interaction_actions import InteractionActionController
+from .personagem.compact_mode import CompactModeController
+from .personagem.sprite_renderer import SpriteRenderer
+from .personagem.bubble import BubbleRenderer
+from .personagem.mouse_interaction import MouseInteractionController
+from .personagem.interaction_actions import InteractionActionController
+from .skins import catalogo as catalogo_de_skins
+from .skins.carregador import SpriteLoader
 from .reminders import ReminderQueue, ReminderService
 from .routine import RoutineController
 from .checklist import abrir_checklist
@@ -894,6 +895,15 @@ class MarvinCompanion:
                 self.H,
             ),
         )
+
+        # Ids antigos de skin no config ("gato", "Pedro"...) viram
+        # os ids novos (pastas de assets/skins e .marvin/skins).
+        try:
+            if catalogo_de_skins.migrar_config(cfg):
+                save_cfg(cfg)
+                logger.info("Config de skins atualizado: %s", cfg.get("skin"))
+        except Exception:
+            logger.exception("Erro ao atualizar o config das skins.")
 
         # Sprites do MARVIN
         self._sprite_loader = SpriteLoader(

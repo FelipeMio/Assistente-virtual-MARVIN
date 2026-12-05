@@ -1,4 +1,3 @@
-from pathlib import Path
 
 import customtkinter as ctk
 
@@ -531,18 +530,7 @@ class HomeWindow:
         )
 
 
-        # Cabeça do MARVIN
-        icon_path = (
-            Path(__file__)
-            .resolve()
-            .parent
-            .parent
-            .parent
-            / "assets"
-            / "marvin"
-            / "marvin_head.png"
-        )
-
+        # Cabeça do MARVIN (assets/app/marvin_cabeca.png, via branding)
         try:
             self.marvin_head_image = marvin_icon(36)
 
@@ -1259,4 +1247,4 @@ def abrir_home(
 
     companion._home_window = janela
 
-    return janela
+    return janela

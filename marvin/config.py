@@ -28,6 +28,8 @@ CFG_DEFAULTS = {
     "opacidade": 1.0,
     "tamanho_normal": 90,
     "tamanho_compacto": 85,
+    # tamanho (%) de cada skin; o "tamanho_normal" e o da skin em uso
+    "tamanhos_por_skin": {},
     "idle_interval_seconds": 300,
     "atalho_captura": "Ctrl+Alt+M",
     "resumo_ausencia": True,
@@ -92,6 +94,21 @@ def _normalizar(cfg):
 
         cfg[chave] = max(minimo, min(maximo, numero))
 
+    # Tamanho de cada skin: so numeros na faixa.
+    tamanhos = cfg.get("tamanhos_por_skin")
+    limpos = {}
+    if isinstance(tamanhos, dict):
+        for skin, valor in tamanhos.items():
+            if isinstance(valor, bool):
+                continue
+            try:
+                numero = float(valor)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(numero):
+                limpos[str(skin)] = max(60, min(120, int(numero)))
+    cfg["tamanhos_por_skin"] = limpos
+
     # Posicao: so numeros inteiros (ou nada = posicao padrao).
     for chave in ("pos_x", "pos_y", "pos_compact_x", "pos_compact_y"):
         valor = cfg.get(chave)
@@ -127,7 +144,7 @@ def load_cfg():
                 copia,
             )
 
-    return dict(CFG_DEFAULTS)
+    return _normalizar(dict(CFG_DEFAULTS))
 
 
 def save_cfg(cfg):

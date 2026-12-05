@@ -3,7 +3,6 @@ import queue
 import sys
 import tkinter as tk
 
-from pathlib import Path
 
 from PIL import Image
 
@@ -177,27 +176,18 @@ class TrayController:
 
     def _image(self):
 
-        base = (
-            Path(__file__)
-            .resolve()
-            .parent
-            / "assets"
-            / "marvin"
-        )
+        # Icone da bandeja: o MARVIN (cabeca do modo compacto ou,
+        # sem ela, o desenho parado). Caminhos ficam no catalogo.
+        try:
+            from .skins import catalogo
 
-
-        arquivos = [
-            (
-                base
-                / "compact"
-                / "01.png"
-            ),
-            (
-                base
-                / "idle"
-                / "01.png"
-            ),
-        ]
+            marvin = catalogo.skin_padrao()
+            arquivos = (
+                marvin.imagens("compact")[:1]
+                + marvin.imagens("idle")[:1]
+            )
+        except Exception:
+            arquivos = []
 
 
         for arquivo in arquivos:

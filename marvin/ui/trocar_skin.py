@@ -8,10 +8,12 @@ import customtkinter as ctk
 from PIL import Image, ImageTk
 
 from ..config import save_cfg
-from ..sprites import (
+from ..skins import escala
+from ..skins.catalogo import (
+    achar_skin,
+    escolher_skin,
     lista_skins,
     preparar_skin,
-    quadros_de_previa,
     skin_configurada,
 )
 from ..theme import get_modern_palette
@@ -205,7 +207,9 @@ class TrocarSkinWindow:
             seta.configure(state="disabled" if so_uma else "normal")
 
         try:
-            imagens, pixel_art = quadros_de_previa(skin_id)
+            skin = achar_skin(skin_id)
+            imagens = escala.quadros_de_previa(skin)
+            pixel_art = skin.pixel_art
         except Exception:
             imagens, pixel_art = [], False
 
@@ -276,8 +280,7 @@ class TrocarSkinWindow:
             self.fechar()
             return
 
-        self.cfg["skin"] = skin_id
-        self.cfg.pop("personagem", None)
+        escolher_skin(self.cfg, skin_id)
         save_cfg(self.cfg)
 
         # Fecha a selecao antes de aplicar: a previa sai da tela

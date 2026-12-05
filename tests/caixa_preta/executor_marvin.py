@@ -55,7 +55,7 @@ import tkinter as tk  # noqa: E402
 import marvin.main as M  # noqa: E402
 from marvin.ui import interaction_panel as P  # noqa: E402
 from marvin.ui import settings as S  # noqa: E402
-from marvin.ui import skins as SK  # noqa: E402
+from marvin.ui import trocar_skin as SK  # noqa: E402
 
 # Nada de extensoes, atalho global ou pasta Inicializar.
 M.carregar_extensoes = lambda companion: []
@@ -165,6 +165,27 @@ class Usuario:
         if not xs:
             return None
         return [min(xs), min(ys), max(xs) + 1, max(ys) + 1]
+
+    def cor_principal(self):
+        """Cor mais comum do desenho (sem fundo e sem contorno preto)."""
+        from PIL import ImageGrab
+
+        self.app.bubble = ""
+        self.esperar(250)
+        toque = getattr(self.app, "_toque_win", None)
+        if toque is not None and sys.platform != "win32":
+            toque.withdraw()
+            self.root.update()
+        x, y, w, h = self.geo(self.root)
+        img = ImageGrab.grab(bbox=(x, y, x + w, y + h)).convert("RGB")
+        contagem = {}
+        for cor in img.getdata():
+            if sum(abs(a - b) for a, b in zip(cor, COR_CHAVE)) <= 30 or sum(cor) < 60:
+                continue
+            contagem[cor] = contagem.get(cor, 0) + 1
+        if toque is not None and sys.platform != "win32":
+            self.app._toque_geo = None
+        return list(max(contagem, key=contagem.get)) if contagem else None
 
     def textos(self, widget):
         """Todos os textos visiveis dentro de uma janela."""
@@ -291,7 +312,7 @@ def cenario_inicio(u, p):
         "root": u.geo(u.root),
         "root_visivel": bool(u.root.winfo_viewable()),
         "desenho": u.desenho_na_tela(),
-        "skin_em_uso": str(M.cfg.get("skin", "gato")),
+        "skin_em_uso": str(M.cfg.get("skin", "marvin")),
     }
 
 
@@ -339,6 +360,7 @@ def cenario_skins(u, p):
     r["em_uso_inicial"] = cfg.skin_nome.cget("text")
 
     janela = u.trocar_skin_pela_tela(p["alvo"])
+    r["lista"] = [nome for _sid, nome in janela.skins]
     r["janela_skins_aberta"] = u.existe(janela.win)
     r["titulo_depois"] = u.titulo_do_tamanho(cfg)
     r["em_uso_depois"] = cfg.skin_nome.cget("text")
@@ -451,7 +473,56 @@ def cenario_modo_compacto(u, p):
     }
 
 
+def cenario_estados(u, p):
+    """Cada estado do personagem: o que aparece na tela."""
+    app = u.app
+    u.esperar(1500)
+    r = {}
+
+    def foto(nome):
+        r[nome] = {"desenho": u.desenho_na_tela(), "cor": u.cor_principal()}
+
+    app.state = "idle"
+    u.esperar(400)
+    foto("idle")
+
+    app.set_reading(True)           # como o manual faz ao abrir
+    u.esperar(500)
+    foto("lendo")
+    app.set_reading(False)
+    u.esperar(400)
+
+    app.say("Feito!", "happy", 60000)
+    u.esperar(400)
+    foto("feliz")
+
+    app.state = "idle"
+    app.bubble = ""
+    u.esperar(400)
+    foto("idle_de_novo")
+
+    # piscar: idle/02 aparece de vez em quando
+    renderer = app._sprite_renderer
+    r["quadros_idle"] = len(renderer.idle_frames)
+    r["quadros_bocejo"] = len(renderer.yawn_frames)
+    r["quadros_alerta"] = len(renderer.alert_frames)
+    r["quadros_leitura"] = len(renderer.reading_frames)
+    r["quadros_compacto"] = len(renderer.compact_frames)
+
+    app._toggle_np()
+    u.esperar(800)
+    r["compacto_ativo"] = bool(app._compact_mode)
+    foto("compacto")
+    r["janela_compacta"] = u.geo(u.root)
+    app._toggle_np()
+    u.esperar(800)
+    r["voltou_do_compacto"] = not bool(app._compact_mode)
+    r["janela_normal"] = u.geo(u.root)
+    return r
+
+
 CENARIOS = {
+    "estados": cenario_estados,
     "inicio": cenario_inicio,
     "painel": cenario_painel,
     "skins": cenario_skins,

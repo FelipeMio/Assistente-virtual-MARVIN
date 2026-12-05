@@ -50,7 +50,7 @@ extension_hiddenimports = [
     "marvin.theme",
     "marvin.ui.branding",
     "marvin.ui.window_position",
-    "marvin.ui.skins",
+    "marvin.ui.trocar_skin",
     # extensao manual (janela e editor)
     "json",
     "unicodedata",
@@ -59,6 +59,8 @@ extension_hiddenimports = [
     "PIL.Image",
     "PIL.ImageGrab",
     "PIL.ImageTk",
+    # usado pelo ImageTk para achar o Tk (o PyInstaller as vezes nao ve)
+    "PIL._tkinter_finder",
 ]
 
 
@@ -69,8 +71,10 @@ a = Analysis(
 
     binaries=ctk_binaries,
 
+    # assets/app (icones) e assets/skins (skins que vem com o app).
+    # Skins pessoais ficam em %USERPROFILE%\.marvin\skins e NUNCA
+    # entram no instalador.
     datas=ctk_datas + [
-        ("marvin/assets", "marvin/assets"),
         ("assets", "assets"),
     ] + extension_datas(),
 
@@ -101,7 +105,7 @@ exe = EXE(
 
     name="MARVIN",
 
-    icon="assets/marvin/marvin.ico",
+    icon="assets/app/marvin.ico",
     version="installer/version_info.txt",
 
     debug=False,

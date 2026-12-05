@@ -10,8 +10,8 @@ import customtkinter as ctk
 ICON_PATH = (
     Path(__file__).resolve().parents[2]
     / "assets"
-    / "marvin"
-    / "marvin_head.png"
+    / "app"
+    / "marvin_cabeca.png"
 )
 
 _cache = {}

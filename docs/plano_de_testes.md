@@ -47,6 +47,14 @@ Data: 04/12/2026 · Versão testada: `main` depois do commit 166081f + correçõ
 | CP17 | `config.json` corrompido → abre com padrões | app abre, sem erros extras |
 | CP18 | Posição salva fora da tela (monitor que sumiu / outra resolução) → MARVIN volta para a tela | posição da janela |
 
+| CP19 | Trocar para uma skin de **pasta** (personagem completo): aplica, fecha, "Tamanho do <nome>", compacto disponível | textos, config |
+| CP20 | Cada estado usa o desenho certo: parado, manual aberto (leitura), feliz, compacto; quantos quadros cada estado carregou | cor do desenho na tela (boneco de teste com uma cor por estado) |
+| CP21 | O desenho do manual (sentado) não aparece fora do manual | cor na tela |
+| CP22 | Skin de pasta tem a mesma altura visual do gato em 60/100/120% | altura medida |
+| CP23 | Skin de pasta continua depois de reabrir | 2 processos |
+| CP24 | Trocar entre as três skins em sequência | textos, janela fecha |
+| CP25 | Cada skin guarda o próprio tamanho (trocar e voltar, fechar e reabrir) | valor do controle e config |
+
 ### Caixa-branca (CB)
 
 | IDs | Alvo | O que verifica |
@@ -60,6 +68,9 @@ Data: 04/12/2026 · Versão testada: `main` depois do commit 166081f + correçõ
 | CB30 | `_panel_destroyed` | destruir um widget de dentro do painel não libera um segundo painel |
 | CB31 | `_gravar_inicializacao` | só grava o `MARVIN.cmd` quando o conteúdo muda (antivírus) |
 | CB32 | Frases padrão | dica não manda usar o botão errado |
+| SK01–30 | `tests/test_skins.py` (substitui CB13–26 e CB37–44 depois da reorganização) | catálogo (`skin.json`, formatos antigos, ids antigos, ordem, segurança de caminho), escala padronizada (mesma área visível no mesmo percentual, proporção mantida, pés na mesma linha, mesma escala entre poses, limite da janela), compacto, tamanho por skin |
+| CB37–39 | Skin de pasta | aparece uma vez só com o nome da pasta, na ordem; pasta sem `idle/01.png` não é skin; quadro que falta numa pasta não vira aviso no log (no gato, vira) |
+| CB40–44 | Ordem e tamanho por skin | skins na ordem em que foram adicionadas (desempate pelo nome); cada skin guarda o próprio tamanho (`escolher_skin`); a opção antiga `personagem` é apagada; `tamanhos_por_skin` inválido é limpo |
 | CB33–36 | `TrocarSkinWindow` (Tk real) | fecha **antes** de recarregar; skin em uso só fecha; setas dão a volta; erro ao recarregar não deixa a janela aberta |
 
 ## 3. Resultados
@@ -100,6 +111,42 @@ Os mesmos testes de caixa-preta rodados no código **antes** das correções:
 | 4 | Skin de imagem alta (retrato) encostava no chão do quadro, sem a margem do gato | baixa | escala limitada pela altura menos a "linha do chão" |
 | 5 | Destruir qualquer widget de dentro do painel marcava o painel como fechado (permitiria abrir dois) | baixa (latente) | `_panel_destroyed` só conta o fechamento da própria janela |
 | 6 | Frase padrão "Clique com botão esquerdo para o menu" — o menu abre com o **direito** | baixa | frase removida dos padrões (configs existentes não mudam) |
+
+### Atualização: skin de pasta (personagem completo)
+
+Depois desta etapa entraram CP19–25 e CB37–44: **381 aprovados, 0 reprovados,
+1 não executado** (o mutex que só existe no Windows).
+
+Também mudou: as skins aparecem na ordem em que foram adicionadas, e cada skin
+tem o próprio tamanho (`tamanhos_por_skin` no config; na primeira vez, uma skin
+começa com o tamanho atual).
+
+Mapa usado para um personagem completo (mesmas pastas do gato em `assets/marvin`):
+
+| Pasta | Quando aparece | Mecanismo que já existia |
+|-------|----------------|--------------------------|
+| `idle/01.png` | parado (padrão) | idle |
+| `idle/02.png` | piscada rápida | piscar do idle |
+| `yawn/01.png`, `yawn/02.png` | de vez em quando, parado | "bocejo" (variação do idle) |
+| `happy/01.png` | "Configurações salvas!", skin trocada… | estado feliz |
+| `alert/01.png`, `waiting/01.png` | lembrete chegando / esperando | alerta e espera |
+| `reading/01.png` | enquanto o manual está aberto | leitura do manual |
+| `compact/01.png` | modo compacto | modo compacto |
+
+Estado sem desenho usa o parado. Com menos quadros que o gato, o estado usa os
+que tem.
+
+### Atualização: reorganização das skins (05/12)
+
+- Skins em pastas com `skin.json` (`assets/skins/<id>/` no app, `~/.marvin/skins/<id>/` no PC).
+- Escala única para todas as skins (`marvin/skins/escala.py`): no mesmo percentual,
+  a parte visível de qualquer skin ocupa a mesma área que o MARVIN.
+- Novos: SK01–30, CP22 (área igual + pés na mesma linha), CP26 (migração do config
+  e das pastas antigas). Medido na tela, com as skins reais, em 60/80/100/120%:
+  MARVIN 1,00 · Pedro 0,96–0,99 · Leandro 0,90–0,91 · MCA 0,83–0,84 (logo largo,
+  limitado pela largura da janela). A diferença do Pedro e do Leandro na tela vem do
+  contorno preto, que a medição pela foto da tela confunde com o fundo; pela imagem
+  (canal alfa) a área é igual (SK15).
 
 ## 5. Pontos de atenção
 

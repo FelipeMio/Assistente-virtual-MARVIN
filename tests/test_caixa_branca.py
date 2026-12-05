@@ -1,6 +1,6 @@
 """
-Testes de caixa-branca: funcoes internas de skins, escala,
-posicionamento de janelas, configuracao e cliques.
+Testes de caixa-branca: configuracao, posicionamento de janelas,
+cliques e painel. (Skins: tests/test_skins.py)
 
 Nao abrem janelas (rodam em qualquer PC com `pytest`).
 IDs (CB-xx) batem com docs/plano_de_testes.md.
@@ -8,18 +8,11 @@ IDs (CB-xx) batem com docs/plano_de_testes.md.
 
 import importlib
 import json
-import math
 import sys
 
 import pytest
-from PIL import Image
 
-try:
-    from marvin import sprites
-except Exception:  # pragma: no cover - ambiente sem Tk
-    sprites = None
-
-precisa_sprites = pytest.mark.skipif(sprites is None, reason="sprites precisa do Tk")
+# Skins (catalogo, escala, tamanho por skin): tests/test_skins.py
 
 
 # ------------------------------------------------------------------
@@ -164,173 +157,10 @@ def test_cb12_marvin_no_canto_de_baixo_painel_sobe_a_folga():
 
 
 # ------------------------------------------------------------------
-# Escala das skins
-# ------------------------------------------------------------------
-
-def _logo(caminho, lado, caixa):
-    img = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
-    x0, y0, x1, y1 = caixa
-    img.paste(Image.new("RGBA", (x1 - x0, y1 - y0), (10, 20, 30, 255)), (x0, y0))
-    img.save(caminho)
-    return img
-
-
-def _caixa(img):
-    return sprites.area_opaca(img)
-
-
-@precisa_sprites
-@pytest.mark.parametrize("proporcao", [0.25, 0.5, 1.0, 2.0, 3.2, 6.0])
-@pytest.mark.parametrize("tamanho", [90, 105, 120, 150, 180])
-def test_cb13_figura_sempre_cabe_no_quadro_e_fica_embaixo(tmp_path, proporcao, tamanho):
-    w = 400
-    h = max(1, int(w / proporcao))
-    lado = max(w, h) + 200
-    img = _logo(tmp_path / "l.png", lado, (100, 100, 100 + w, 100 + h))
-
-    quadro = sprites.quadro_imagem_unica(img, tamanho)
-    x0, y0, x1, y1 = _caixa(quadro)
-
-    assert quadro.size == (tamanho, tamanho)
-    assert x1 - x0 <= tamanho and y1 - y0 <= tamanho
-    # centralizado na horizontal (+-1 px de arredondamento)
-    assert abs(x0 - (tamanho - x1)) <= 1
-    # apoiado na mesma "linha do chao" do gato
-    _, base = sprites.referencia_do_gato()
-    assert abs((tamanho - y1) - round(base * tamanho)) <= 1
-
-
-@precisa_sprites
-def test_cb14_razao_de_area_constante_entre_os_tamanhos(tmp_path):
-    img = _logo(tmp_path / "l.png", 1000, (180, 400, 820, 600))
-    areas = []
-    for tamanho in (90, 120, 150, 180):
-        x0, y0, x1, y1 = _caixa(sprites.quadro_imagem_unica(img, tamanho))
-        areas.append((x1 - x0) * (y1 - y0) / float(tamanho * tamanho))
-    assert max(areas) - min(areas) <= 0.03
-
-
-@precisa_sprites
-def test_cb15_imagem_toda_transparente_nao_quebra(tmp_path):
-    img = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
-    quadro = sprites.quadro_imagem_unica(img, 120)
-    assert quadro.size == (120, 120)
-
-
-@precisa_sprites
-def test_cb16_imagem_de_1_pixel(tmp_path):
-    img = Image.new("RGBA", (1, 1), (255, 0, 0, 255))
-    quadro = sprites.quadro_imagem_unica(img, 120)
-    x0, y0, x1, y1 = _caixa(quadro)
-    assert x1 - x0 == y1 - y0 <= 120
-
-
-@precisa_sprites
-def test_cb17_referencia_do_gato_tem_valor_padrao_sem_o_desenho(monkeypatch, tmp_path):
-    monkeypatch.setattr(sprites, "_referencia_do_gato", None)
-    monkeypatch.setattr(sprites, "ASSETS_GATO", tmp_path / "nao_existe")
-    area, base = sprites.referencia_do_gato()
-    assert 0.3 < area < 0.7 and 0 <= base < 0.1
-    monkeypatch.setattr(sprites, "_referencia_do_gato", None)
-
-
-@precisa_sprites
-def test_cb18_referencia_bate_com_o_desenho_do_gato():
-    area, base = sprites.referencia_do_gato()
-    with Image.open(sprites.ASSETS_GATO / "idle" / "01.png") as img:
-        x0, y0, x1, y1 = sprites.area_opaca(img.convert("RGBA"))
-        w, h = img.size
-    assert area == pytest.approx((x1 - x0) * (y1 - y0) / (w * h))
-    assert base == pytest.approx((h - y1) / h)
-
-
-@precisa_sprites
-def test_cb19_cache_da_imagem_recarrega_quando_o_arquivo_muda(tmp_path):
-    caminho = tmp_path / "s.png"
-    Image.new("RGBA", (10, 10), (255, 0, 0, 255)).save(caminho)
-    a = sprites.abrir_imagem_da_skin(caminho)
-    Image.new("RGBA", (20, 10), (0, 255, 0, 255)).save(caminho)
-    import os
-    os.utime(caminho, (1, 2))  # muda a data
-    b = sprites.abrir_imagem_da_skin(caminho)
-    assert a.size == (10, 10) and b.size == (20, 10)
-
-
-@precisa_sprites
-def test_cb20_imagem_grande_e_reduzida_uma_vez(tmp_path):
-    caminho = tmp_path / "g.png"
-    Image.new("RGBA", (2000, 1000), (1, 1, 1, 255)).save(caminho)
-    img = sprites.abrir_imagem_da_skin(caminho)
-    assert max(img.size) == sprites.LADO_MAX_FONTE
-    assert img is sprites.abrir_imagem_da_skin(caminho)  # do cache
-
-
-@precisa_sprites
-@pytest.mark.parametrize("pct, lado", [(60, 90), (100, 150), (120, 180), (59, 90), (121, 180)])
-def test_cb21_tamanho_do_quadro_pelo_percentual(pct, lado):
-    loader = sprites.SpriteLoader(config={"tamanho_normal": pct})
-    assert loader.normal_sprite_size() == lado
-
-
-# ------------------------------------------------------------------
-# Lista e nome das skins
-# ------------------------------------------------------------------
-
-@precisa_sprites
-def test_cb22_lista_ignora_arquivos_que_nao_sao_skin(tmp_path):
-    _logo(tmp_path / "A.png", 10, (0, 0, 5, 5))
-    (tmp_path / "leia.txt").write_text("x")
-    (tmp_path / "pasta_vazia").mkdir()
-    (tmp_path / "nomes.json").write_text("{}")
-    ids = [sid for sid, _ in sprites.lista_skins(tmp_path)]
-    assert ids == ["gato", "A.png"]
-
-
-@precisa_sprites
-def test_cb23_pasta_de_skins_inexistente(tmp_path):
-    assert sprites.lista_skins(tmp_path / "nao") == [("gato", "MARVIN (gato)")]
-
-
-@precisa_sprites
-def test_cb24_nomes_json_com_valor_vazio_usa_nome_do_arquivo(tmp_path):
-    _logo(tmp_path / "Empresa.png", 10, (0, 0, 5, 5))
-    (tmp_path / "nomes.json").write_text('{"Empresa.png": "  "}', "utf-8")
-    assert sprites.nome_curto_da_skin("Empresa.png", pasta=tmp_path) == "Empresa"
-
-
-@precisa_sprites
-def test_cb25_skin_desconhecida_tem_nome_do_marvin(tmp_path):
-    assert sprites.nome_curto_da_skin("sumiu.png", pasta=tmp_path) == "MARVIN"
-    assert sprites.caminho_da_skin("sumiu.png", pasta=tmp_path) is None
-
-
-# ------------------------------------------------------------------
-# Titulo do controle de tamanho (sem abrir a janela)
-# ------------------------------------------------------------------
-
-@precisa_sprites
-def test_cb26_titulo_do_tamanho_segue_a_skin(tmp_path, monkeypatch):
-    from marvin.ui import settings as S
-
-    _logo(tmp_path / "Empresa.png", 10, (0, 0, 5, 5))
-    (tmp_path / "nomes.json").write_text('{"Empresa.png": "EMP"}', "utf-8")
-    monkeypatch.setattr(sprites, "PASTA_SKINS", tmp_path)
-
-    class Janela:
-        cfg = {"skin": "gato"}
-
-    assert S.SettingsWindow._titulo_do_tamanho(Janela) == "Tamanho do MARVIN"
-    Janela.cfg = {"skin": "Empresa.png"}
-    assert S.SettingsWindow._titulo_do_tamanho(Janela) == "Tamanho do EMP"
-    Janela.cfg = {"personagem": "Empresa.png"}  # nome antigo da opcao
-    assert S.SettingsWindow._titulo_do_tamanho(Janela) == "Tamanho do EMP"
-
-
-# ------------------------------------------------------------------
 # Cliques (arrastar x clicar)
 # ------------------------------------------------------------------
 
-from marvin.mouse_interaction import MouseInteractionController  # noqa: E402
+from marvin.personagem.mouse_interaction import MouseInteractionController  # noqa: E402
 
 
 class _Raiz:
@@ -407,7 +237,7 @@ def test_cb29_tremidinha_menor_que_o_limite_ainda_e_clique():
 # ------------------------------------------------------------------
 
 def test_cb30_destruir_um_botao_do_painel_nao_libera_segundo_painel():
-    from marvin.interaction_actions import InteractionActionController
+    from marvin.personagem.interaction_actions import InteractionActionController
 
     class _Widget:
         pass

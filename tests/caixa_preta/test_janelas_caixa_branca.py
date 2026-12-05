@@ -36,15 +36,15 @@ def raiz():
 
 @pytest.fixture
 def janela_skins(tmp_path, monkeypatch, raiz):
-    from marvin import sprites
-    from marvin.ui import skins as SK
+    from marvin.skins import catalogo
+    from marvin.ui import trocar_skin as SK
 
     pasta = tmp_path / "skins"
-    pasta.mkdir()
-    criar_logo(pasta / "Logo.png")
-    (pasta / "nomes.json").write_text(json.dumps({"Logo.png": "LG"}), "utf-8")
-    monkeypatch.setattr(sprites, "PASTA_SKINS", pasta)
-    monkeypatch.setattr(SK, "lista_skins", lambda: sprites.lista_skins(pasta))
+    criar_logo(pasta / "lg" / "idle" / "lg.png")
+    (pasta / "lg" / "skin.json").write_text(json.dumps({
+        "nome": "LG", "tipo": "imagem", "estados": {"idle": ["idle/lg.png"]},
+    }), "utf-8")
+    monkeypatch.setattr(catalogo, "PASTA_PESSOAL", pasta)
     salvos = []
     monkeypatch.setattr(SK, "save_cfg", lambda cfg: salvos.append(dict(cfg)))
 
@@ -62,7 +62,7 @@ def janela_skins(tmp_path, monkeypatch, raiz):
 
     comp = Comp()
     trocas = []
-    cfg = {"skin": "gato", "tema": "claro"}
+    cfg = {"skin": "marvin", "tema": "claro"}
     janela = SK.TrocarSkinWindow(root, comp, cfg, ao_trocar=lambda s, n: trocas.append((s, n)))
     root.update()
 
@@ -83,10 +83,10 @@ def test_cb33_usar_skin_nova_fecha_antes_de_recarregar(janela_skins):
     root.update()
 
     assert not janela.win.winfo_exists()
-    assert cfg["skin"] == "Logo.png" and salvos[-1]["skin"] == "Logo.png"
+    assert cfg["skin"] == "lg" and salvos[-1]["skin"] == "lg"
     # a janela ja estava fechada quando o MARVIN recarregou
     assert comp.ordem[0] == ("recarregar", 0)
-    assert trocas == [("Logo.png", "LG")]
+    assert trocas == [("lg", "LG")]
     assert ("falar", "Skin trocada: LG!") in comp.ordem
 
 
@@ -126,4 +126,4 @@ def test_cb36_erro_ao_recarregar_nao_deixa_a_janela_aberta(janela_skins):
     root.update()
 
     assert not janela.win.winfo_exists()
-    assert trocas == [("Logo.png", "LG")]
+    assert trocas == [("lg", "LG")]

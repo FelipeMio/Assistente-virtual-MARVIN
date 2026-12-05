@@ -33,6 +33,11 @@ manuais.json
 extensions/manual/imagens/
 extensions/manual/paginas/
 
-# Skins e personagens ficam so no PC (ex.: logo da empresa)
-skins/
-personagens/
+# Skins: so o MARVIN (assets/skins/marvin) vai para o Git e para o
+# instalador. Skins pessoais (logo da empresa, colegas) ficam em
+# %USERPROFILE%\.marvin\skins; se uma for copiada para o projeto
+# por engano, ela nao e versionada.
+/skins/
+/personagens/
+assets/skins/*
+!assets/skins/marvin/

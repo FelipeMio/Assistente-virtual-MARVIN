@@ -1,7 +1,7 @@
 # MARVIN — Assistente Virtual
 
 <p align="center">
-  <img src="assets/marvin/app_icon_preview.png" alt="MARVIN" width="128">
+  <img src="assets/app/marvin_icone_grande.png" alt="MARVIN" width="128">
 </p>
 
 ![Testes](https://github.com/FelipeMio/Assistente-virtual-MARVIN/actions/workflows/tests.yml/badge.svg)
@@ -219,21 +219,52 @@ As configurações das extensões ficam fora do repositório (por exemplo, `exte
 
 ```text
 .
-├── run_marvin.py          # ponto de entrada
+├── run_marvin.py            # ponto de entrada
 ├── marvin/
-│   ├── main.py            # MarvinCompanion (janela principal e orquestração)
-│   ├── database.py        # tarefas em SQLite
-│   ├── config.py          # configurações do usuário
-│   ├── reminders.py       # fila e serviço de lembretes
-│   ├── notifications.py   # central de notificações
-│   ├── extension_api.py   # API pública para extensões
+│   ├── main.py              # MarvinCompanion (janela principal e orquestração)
+│   ├── config.py            # configurações do usuário (~/.marvin/config.json)
+│   ├── database.py          # tarefas em SQLite
+│   ├── reminders.py         # fila e serviço de lembretes
+│   ├── notifications.py     # central de notificações
+│   ├── extension_api.py     # API pública para extensões
 │   ├── extension_loader.py
-│   ├── ui/                # janelas (tarefas, configurações, central...)
-│   └── assets/            # sprites do personagem
-├── extensions/            # extensões opcionais
-├── tests/                 # testes com pytest
-├── installer/             # script do Inno Setup
-└── MARVIN.spec            # configuração do PyInstaller
+│   ├── skins/               # catálogo, escala e carregamento das skins
+│   ├── personagem/          # desenho/animação, balão, modo compacto, cliques
+│   └── ui/                  # janelas (tarefas, configurações, trocar skin...)
+├── assets/
+│   ├── app/                 # ícones do aplicativo
+│   └── skins/
+│       └── marvin/          # skin padrão: skin.json + idle/ expressions/ poses/ compact/
+├── extensions/              # extensões opcionais (manual, B2B, GOE)
+├── tests/                   # pytest (lógica, caixa-branca e caixa-preta)
+├── docs/                    # plano e relatório de testes
+├── ferramentas/             # utilitários de desenvolvimento
+├── installer/               # script do Inno Setup
+└── MARVIN.spec              # configuração do PyInstaller
+```
+
+### Skins
+
+Cada skin é uma pasta com as imagens separadas por finalidade e um
+`skin.json` dizendo qual imagem vai em cada estado:
+
+```text
+<skin>/
+├── skin.json
+├── idle/          # parado (+ olhos fechados para piscar)
+├── expressions/   # expressões e variações de aparência
+├── poses/         # alerta, esperando, feliz, lendo (manual)...
+├── compact/       # modo compacto (sem ela, o modo fica indisponível)
+└── preview/       # opcional: imagem da tela "Trocar skin"
+```
+
+- Skins do aplicativo: `assets/skins/<id>/` (vão para o GitHub e o instalador).
+- Skins pessoais: `%USERPROFILE%\.marvin\skins\<id>\` (ficam só no PC).
+
+Para adicionar uma skin: criar a pasta com as imagens e o `skin.json`
+(veja `assets/skins/marvin/skin.json` e `marvin/skins/catalogo.py`).
+O tamanho é padronizado sozinho: no mesmo percentual, a parte visível de
+qualquer skin ocupa a mesma área que o MARVIN (`marvin/skins/escala.py`).
 ```
 
 ---

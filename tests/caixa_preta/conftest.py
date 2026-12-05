@@ -19,7 +19,7 @@ import pytest
 from PIL import Image
 
 EXECUTOR = Path(__file__).with_name("executor_marvin.py")
-LOGO = "Logo Teste.png"
+LOGO = "logo_teste"          # id (pasta) da skin de logo
 NOME_LOGO = "LOGO"
 
 
@@ -38,11 +38,75 @@ MODO = _modo()
 
 def criar_logo(caminho, lado=1000, caixa=(180, 400, 820, 600)):
     """Logo neutro: faixa larga (3,2:1) com muita margem transparente."""
+    caminho.parent.mkdir(parents=True, exist_ok=True)
     img = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
     x0, y0, x1, y1 = caixa
     faixa = Image.new("RGBA", (x1 - x0, y1 - y0), (190, 150, 40, 255))
     img.paste(faixa, (x0, y0))
     img.save(caminho)
+
+
+PASTA_BONECO = "boneco"      # id (pasta) da skin de personagem
+NOME_BONECO = "Boneco"
+
+# Cada estado com uma cor so, para o teste saber qual desenho esta
+# na tela. Chave: estado/quadro; arquivo: estrutura nova de skin.
+CORES_BONECO = {
+    "idle/01.png": (40, 160, 60),
+    "idle/02.png": (40, 120, 200),
+    "alert/01.png": (220, 120, 30),
+    "happy/01.png": (200, 60, 160),
+    "yawn/01.png": (40, 120, 200),
+    "yawn/02.png": (230, 200, 40),
+    "reading/01.png": (120, 80, 40),
+    "compact/01.png": (90, 200, 200),
+}
+
+
+ARQUIVOS_BONECO = {
+    "idle/01.png": "idle/boneco_idle.png",
+    "idle/02.png": "idle/boneco_idle_olhos_fechados.png",
+    "alert/01.png": "poses/boneco_alerta.png",
+    "happy/01.png": "poses/boneco_feliz.png",
+    "yawn/01.png": "idle/boneco_idle_olhos_fechados.png",
+    "yawn/02.png": "expressions/boneco_careta.png",
+    "reading/01.png": "poses/boneco_lendo.png",
+    "compact/01.png": "compact/boneco_compacto.png",
+}
+
+
+def criar_boneco(pasta):
+    """Skin de personagem neutra no formato novo (skin.json + pastas)."""
+    estados = {}
+    for chave, nome in ARQUIVOS_BONECO.items():
+        estado = chave.split("/")[0]
+        estados.setdefault(estado, []).append(nome)
+        arquivo = pasta / nome
+        if arquivo.exists():
+            continue
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        img = Image.new("RGBA", (640, 640), (0, 0, 0, 0))
+        if estado == "compact":
+            caixa = (170, 160, 470, 430)          # so a cabeca
+        elif estado == "reading":
+            caixa = (140, 40, 500, 630)           # sentado: mais largo
+        else:
+            caixa = (170, 35, 460, 630)           # de pe, como o gato
+        cor = CORES_BONECO[chave]
+        img.paste(Image.new("RGBA", (caixa[2] - caixa[0], caixa[3] - caixa[1]), cor + (255,)),
+                  caixa[:2])
+        img.save(arquivo)
+    (pasta / "skin.json").write_text(json.dumps(
+        {"nome": NOME_BONECO, "estados": estados, "ordem": 3}), "utf-8")
+
+
+def criar_skin_logo(pasta):
+    """Skin de logo (imagem unica) no formato novo."""
+    criar_logo(pasta / "idle" / "logo_teste.png")
+    (pasta / "skin.json").write_text(json.dumps({
+        "nome": NOME_LOGO, "tipo": "imagem", "ordem": 2,
+        "estados": {"idle": ["idle/logo_teste.png"]},
+    }), "utf-8")
 
 
 @pytest.fixture
@@ -59,12 +123,10 @@ def marvin(tmp_path):
         pasta = home / ".marvin"
         (pasta / "skins").mkdir(parents=True, exist_ok=True)
 
-        logo = pasta / "skins" / LOGO
-        if not logo.exists():
-            criar_logo(logo)
-            (pasta / "skins" / "nomes.json").write_text(
-                json.dumps({LOGO: NOME_LOGO}), "utf-8"
-            )
+        if not (pasta / "skins" / PASTA_BONECO).exists():
+            criar_boneco(pasta / "skins" / PASTA_BONECO)
+        if not (pasta / "skins" / LOGO).exists():
+            criar_skin_logo(pasta / "skins" / LOGO)
 
         if config is not None:
             atual = {}

@@ -128,10 +128,10 @@ def test_cp07_trocar_skin_aplica_fecha_janela_e_troca_titulo(marvin):
     assert r["janela_skins_aberta"] is False
     assert r["titulo_depois"] == f"Tamanho do {NOME_LOGO}"
     assert r["em_uso_depois"] == f"Em uso: {NOME_LOGO}"
-    assert r["config_skin"] == "Logo Teste.png"
+    assert r["config_skin"] == "logo_teste"
     assert r["desenho_depois"] is not None
     assert r["desenho_depois"] != r["desenho_inicial"]
-    assert r["config_skin_depois_de_salvar"] == "Logo Teste.png"
+    assert r["config_skin_depois_de_salvar"] == "logo_teste"
     # skin sem desenho de modo compacto: controle some
     assert r["compacto_visivel_nas_config"] is False
 
@@ -144,11 +144,11 @@ def test_cp07_trocar_skin_aplica_fecha_janela_e_troca_titulo(marvin):
 
 
 def test_cp08_voltar_para_o_gato_restaura_titulo(marvin):
-    r = marvin("skins", {"alvo": "MARVIN (gato)"}, config={"skin": "Logo Teste.png"})
+    r = marvin("skins", {"alvo": "MARVIN (gato)"}, config={"skin": "logo_teste"})
 
     assert r["titulo_inicial"] == f"Tamanho do {NOME_LOGO}"
     assert r["titulo_depois"] == "Tamanho do MARVIN"
-    assert r["config_skin"] == "gato"
+    assert r["config_skin"] == "marvin"
     assert r["compacto_visivel_nas_config"] is True
     _sem_erros(r)
 
@@ -161,9 +161,9 @@ PERCENTUAIS = [60, 80, 100, 120]
 
 
 def test_cp09_mesmo_percentual_mesmo_tamanho_visual_em_todos_os_niveis(marvin):
-    gato = marvin("tamanhos", {"percentuais": PERCENTUAIS}, config={"skin": "gato"})
+    gato = marvin("tamanhos", {"percentuais": PERCENTUAIS}, config={"skin": "marvin"})
     logo = marvin("tamanhos", {"percentuais": PERCENTUAIS},
-                  config={"skin": "Logo Teste.png"}, home=None)
+                  config={"skin": "logo_teste"}, home=None)
 
     razoes = []
     for g, l in zip(gato["medidas"], logo["medidas"]):
@@ -179,7 +179,7 @@ def test_cp09_mesmo_percentual_mesmo_tamanho_visual_em_todos_os_niveis(marvin):
 
 
 def test_cp10_tamanho_cresce_com_o_percentual(marvin):
-    r = marvin("tamanhos", {"percentuais": PERCENTUAIS}, config={"skin": "Logo Teste.png"})
+    r = marvin("tamanhos", {"percentuais": PERCENTUAIS}, config={"skin": "logo_teste"})
     areas = [_area(m["desenho"]) for m in r["medidas"]]
     assert areas == sorted(areas) and len(set(areas)) == len(areas)
     # 60% -> 120% = lado 2x -> area ~4x
@@ -195,7 +195,7 @@ def test_cp11_configuracoes_continuam_depois_de_reabrir(marvin, tmp_path):
     a = marvin("alterar_e_salvar",
                {"skin": NOME_LOGO, "tamanho": 110, "opacidade": 0.8}, home=home)
 
-    assert a["config"]["skin"] == "Logo Teste.png"
+    assert a["config"]["skin"] == "logo_teste"
     assert a["config"]["tamanho_normal"] == 110
     assert abs(a["config"]["opacidade"] - 0.8) < 0.03
 
@@ -231,14 +231,14 @@ def test_cp12_fechar_configuracoes_sem_salvar_desfaz_previa(marvin):
 # ------------------------------------------------------------------
 
 def test_cp13_skin_sem_compacto_recusa_modo_compacto(marvin):
-    r = marvin("modo_compacto", config={"skin": "Logo Teste.png"})
+    r = marvin("modo_compacto", config={"skin": "logo_teste"})
     assert r["tem_compacto"] is False
     assert r["compacto_ativo"] is False
     assert r["vivo"]
 
 
 def test_cp14_gato_entra_no_modo_compacto(marvin):
-    r = marvin("modo_compacto", config={"skin": "gato"})
+    r = marvin("modo_compacto", config={"skin": "marvin"})
     assert r["tem_compacto"] is True
     assert r["compacto_ativo"] is True
 

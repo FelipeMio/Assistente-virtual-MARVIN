@@ -1,0 +1,14 @@
+{
+  "nome": "MARVIN",
+  "descricao": "gato",
+  "ids_antigos": ["gato"],
+  "estados": {
+    "idle": ["idle/marvin_idle.png", "idle/marvin_idle_olhos_fechados.png"],
+    "yawn": ["expressions/marvin_bocejo_1.png", "expressions/marvin_bocejo_2.png"],
+    "alert": ["poses/marvin_alerta_1.png", "poses/marvin_alerta_2.png"],
+    "waiting": ["poses/marvin_esperando_1.png", "poses/marvin_esperando_2.png", "poses/marvin_esperando_3.png"],
+    "happy": ["poses/marvin_feliz.png"],
+    "reading": ["poses/marvin_lendo.png", "poses/marvin_lendo_olhos_fechados.png"],
+    "compact": ["compact/marvin_compacto_1.png", "compact/marvin_compacto_2.png", "compact/marvin_compacto_3.png"]
+  }
+}

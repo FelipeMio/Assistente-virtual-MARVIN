@@ -4,10 +4,9 @@ import customtkinter as ctk
 
 from .branding import round_window, title_icon
 
-from pathlib import Path
 from tkinter import messagebox
 
-from PIL import Image, ImageTk
+from PIL import ImageTk
 import warnings
 
 # A previa usa PhotoImage de proposito: CTkImage amplia
@@ -45,12 +44,13 @@ def _descartar_depois(root, foto, ms=5000):
         root.after(ms, soltar)
     except Exception:
         pass
-from ..sprites import (
-    imagem_normal_da_skin,
+from ..skins import escala as escala_de_skins
+from ..skins.catalogo import (
+    guardar_tamanho_da_skin,
     lista_skins,
     nome_curto_da_skin,
-    raiz_da_skin,
     skin_configurada,
+    skin_em_uso,
     skin_tem_compacto,
 )
 from ..hotkey import atalho_de_evento
@@ -362,8 +362,9 @@ class SettingsWindow:
             fill="x"
         )
 
-        # Para trocar o titulo depois (ex.: nome da skin).
+        # Para trocar o titulo/valor depois (ex.: nome da skin).
         slider.titulo_label = titulo_label
+        slider.badge = badge
 
         # CustomTkinter nao rola o CTkScrollableFrame quando
         # o cursor esta sobre um CTkSlider.
@@ -546,187 +547,22 @@ class SettingsWindow:
             min(120, percentual)
         )
 
-        base = (
-            Path(__file__)
-            .resolve()
-            .parents[1]
-            / "assets"
-            / "marvin"
-        )
-
         try:
+            skin = skin_em_uso(self.cfg)
 
-            # ==================================================
-            # MODO NORMAL
-            # Mesma regra do MARVIN:
-            # 150 px no tamanho 100%.
-            # ==================================================
-
+            # Mesmas regras do carregador real (marvin/skins/escala.py).
             if modo == "normal":
-
-                tamanho = max(
-                    1,
-                    int(
-                        150
-                        * percentual
-                        / 100
-                    )
-                )
-
-                # A skin em uso (gato, logo ou outra).
-                imagem = imagem_normal_da_skin(
-                    skin_configurada(self.cfg),
-                    tamanho,
-                )
-
+                imagem = escala_de_skins.quadro_parado(skin, percentual)
                 titulo = (
                     f"Prévia — Modo normal · "
                     f"{percentual}%"
                 )
 
-
-            # ==================================================
-            # MODO COMPACTO
-            # Repete a mesma regra usada pelo carregador real:
-            # crop comum + limite de 92x64.
-            # ==================================================
-
             elif modo == "compact":
-
-                pasta = (
-                    (raiz_da_skin(skin_configurada(self.cfg)) or base)
-                    / "compact"
-                )
-
-                arquivos = [
-                    pasta / "01.png",
-                    pasta / "02.png",
-                    pasta / "03.png",
-                ]
-
-                imagens = []
-
-                for arquivo in arquivos:
-                    if arquivo.exists():
-                        imagens.append(
-                            Image.open(
-                                arquivo
-                            ).convert("RGBA")
-                        )
-
-                if not imagens:
-                    raise FileNotFoundError(
-                        pasta
-                    )
-
-                caixas = []
-
-                for img in imagens:
-                    bbox = (
-                        img
-                        .getchannel("A")
-                        .getbbox()
-                    )
-
-                    if bbox:
-                        caixas.append(
-                            bbox
-                        )
-
-                if not caixas:
-                    return
-
-                left = min(
-                    b[0]
-                    for b in caixas
-                )
-
-                top = min(
-                    b[1]
-                    for b in caixas
-                )
-
-                right = max(
-                    b[2]
-                    for b in caixas
-                )
-
-                bottom = max(
-                    b[3]
-                    for b in caixas
-                )
-
-                crop_box = (
-                    left,
-                    top,
-                    right,
-                    bottom
-                )
-
-                largura = (
-                    right
-                    - left
-                )
-
-                altura = (
-                    bottom
-                    - top
-                )
-
-                escala_config = (
-                    percentual
-                    / 100.0
-                )
-
-                max_w = max(
-                    1,
-                    int(
-                        92
-                        * escala_config
-                    )
-                )
-
-                max_h = max(
-                    1,
-                    int(
-                        64
-                        * escala_config
-                    )
-                )
-
-                escala = min(
-                    max_w / largura,
-                    max_h / altura
-                )
-
-                novo_w = max(
-                    1,
-                    int(
-                        largura
-                        * escala
-                    )
-                )
-
-                novo_h = max(
-                    1,
-                    int(
-                        altura
-                        * escala
-                    )
-                )
-
-                imagem = (
-                    imagens[0]
-                    .crop(crop_box)
-                    .resize(
-                        (
-                            novo_w,
-                            novo_h
-                        ),
-                        Image.Resampling.NEAREST
-                    )
-                )
-
+                quadros = escala_de_skins.quadros_compactos(skin, percentual)
+                if not quadros:
+                    raise FileNotFoundError(f"{skin.id}: sem modo compacto")
+                imagem = quadros[0]
                 titulo = (
                     f"Prévia — Modo compacto · "
                     f"{percentual}%"
@@ -2040,6 +1876,9 @@ class SettingsWindow:
             self.v_size_compact.get()
         )
 
+        # O tamanho salvo vale para a skin em uso.
+        guardar_tamanho_da_skin(self.cfg)
+
         frases = [
             linha.strip()
             for linha in self.txt_frases.get(
@@ -2165,13 +2004,21 @@ class SettingsWindow:
             pass
         self._atualizar_compacto_da_skin()
 
+        # Cada skin tem o proprio tamanho: o controle mostra o dela.
+        try:
+            tamanho = int(self.cfg.get("tamanho_normal", 90))
+            self.v_size_normal.set(tamanho)
+            self.size_normal_slider.badge.configure(text=str(tamanho))
+        except (AttributeError, tk.TclError, TypeError, ValueError):
+            pass
+
         try:
             self._clear_size_preview()
         except Exception:
             pass
 
     def _trocar_skin(self):
-        from .skins import abrir_trocar_skin
+        from .trocar_skin import abrir_trocar_skin
 
         abrir_trocar_skin(
             self.win,

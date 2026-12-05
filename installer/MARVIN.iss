@@ -16,7 +16,7 @@ VersionInfoDescription=MARVIN - Assistente Virtual
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 
-SetupIconFile=..\assets\marvin\marvin.ico
+SetupIconFile=..\assets\app\marvin.ico
 
 DefaultDirName={localappdata}\Programs\MARVIN
 DefaultGroupName=MARVIN
